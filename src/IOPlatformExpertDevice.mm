@@ -66,6 +66,12 @@ static NSDictionary* platformProperties()
 	if (!model.empty())
 		properties[@"model"] = deviceTreeString(model.c_str());
 
+	// x86Sim: the SoC's platform name of an Apple silicon Mac's device tree root (the M1 reference Mac's "t8103",
+	// padded to 32 bytes as there), as the ane node below. The simulator's libMobileGestalt answers HardwarePlatform from
+	// it; without it the answer was NULL, and SiriTTS (NeuralTTSUtils::is_ane_available: HasAppleNeuralEngine, then
+	// CFStringCompare(HardwarePlatform, "t8006")) crashed assistantd and sirittsd at every start, so Siri never came up.
+	properties[@"platform-name"] = deviceTreeString("t8103", 32);
+
 	// the platform UUID is what gethostuuid() reports, as on macOS
 	uuid_t uuid;
 	struct timespec wait = { 0, 0 };
