@@ -20,6 +20,7 @@
 #include "IOHIDInputDevice.h"
 #include "IOHIDHostIdentity.h"
 #include "IOHIDDeviceMatching.h"
+#include "IOHIDElementProperties.h"
 #include "IOUserClient.h"
 #import <Foundation/NSArray.h>
 #import <Foundation/NSData.h>
@@ -194,7 +195,7 @@ static std::vector<IOHIDElementDescription> elementsOf(const struct iokitd_input
 
 IOHIDInputDevice::IOHIDInputDevice(const struct iokitd_input& dev)
 : m_dev(dev), m_report(dev.report_size, 0), m_previous(dev.report_size, 0), m_leds(dev.has_leds ? 1 : 0, 0),
-	m_elements(elementsOf(dev)), m_properties([propertiesOf(dev) retain])
+	m_elements(elementsOf(dev)), m_properties([IOHIDAddElementProperties(propertiesOf(dev), m_elements) retain])
 {
 }
 
