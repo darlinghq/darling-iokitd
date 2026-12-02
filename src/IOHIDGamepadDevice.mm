@@ -20,6 +20,7 @@
 #include "IOHIDGamepadDevice.h"
 #include "IOHIDHostIdentity.h"
 #include "IOHIDDeviceMatching.h"
+#include "IOHIDElementProperties.h"
 #include "IOUserClient.h"
 #import <Foundation/NSArray.h>
 #import <Foundation/NSData.h>
@@ -254,7 +255,7 @@ static std::vector<IOHIDElementDescription> elementsOf(const struct iokitd_gamep
 }
 
 IOHIDGamepadDevice::IOHIDGamepadDevice(const struct iokitd_gamepad& pad)
-: m_pad(pad), m_report(pad.report_size, 0), m_output(pad.output_kind ? pad.output_size : 0, 0), m_elements(elementsOf(pad)), m_properties([propertiesOf(pad) retain])
+: m_pad(pad), m_report(pad.report_size, 0), m_output(pad.output_kind ? pad.output_size : 0, 0), m_elements(elementsOf(pad)), m_properties([IOHIDAddElementProperties(propertiesOf(pad), m_elements) retain])
 {
 }
 

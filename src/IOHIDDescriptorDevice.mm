@@ -20,6 +20,7 @@
 #include "IOHIDDescriptorDevice.h"
 #include "IOHIDHostIdentity.h"
 #include "IOHIDDeviceMatching.h"
+#include "IOHIDElementProperties.h"
 #include "HostGamepad.h"
 #include "HostInput.h"
 #include "IOUserClient.h"
@@ -195,7 +196,7 @@ IOHIDDescriptorDevice::IOHIDDescriptorDevice(const IOHIDDescriptorSource& source
 		if (descriptor->reports[i].kind == IOKITD_HID_OUTPUT)
 			m_outputs[descriptor->reports[i].id] = std::vector<uint8_t>((descriptor->reports[i].bits + 7) / 8, 0);
 	m_elements = elementsOf(*descriptor);
-	m_properties = [propertiesOf(source, *descriptor) retain];
+	m_properties = [IOHIDAddElementProperties(propertiesOf(source, *descriptor), m_elements) retain];
 }
 
 IOHIDDescriptorDevice::~IOHIDDescriptorDevice()
