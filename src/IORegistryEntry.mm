@@ -23,6 +23,8 @@ std::shared_mutex IORegistryEntry::m_entriesByIdMutex;
 IORegistryEntry::IORegistryEntry()
 {
 	std::unique_lock l(m_entriesByIdMutex);
+	while (m_entriesById.count(m_nextId))
+		m_nextId++;
 	m_id = m_nextId++;
 	m_entriesById.emplace(m_id, this);
 }

@@ -72,7 +72,11 @@ static void checkID(io_service_t entry, const char* key, uint32_t expected)
 	CFRelease(name);
 	CHECK(value && CFGetTypeID(value) == CFDataGetTypeID(), "%s is not CFData", key);
 	if (!value || CFGetTypeID(value) != CFDataGetTypeID())
+	{
+		if (value)
+			CFRelease(value);
 		return;
+	}
 	CHECK(CFDataGetLength(value) == 4, "%s has %ld bytes", key, (long) CFDataGetLength(value));
 	if (CFDataGetLength(value) == 4)
 	{
@@ -98,11 +102,16 @@ int main(void)
 	// refused requests publish nothing
 	CFDataRef vendor = pciID(kVendorID), device = pciID(kDeviceID), short3 = CFDataCreate(NULL, (const UInt8*) "abc", 3);
 	int64_t idBits = (int64_t) kRegistryID;
+	int64_t zeroBits = 0;
 	CFNumberRef idNumber = CFNumberCreate(NULL, kCFNumberSInt64Type, &idBits);
+	CFNumberRef zeroNumber = CFNumberCreate(NULL, kCFNumberSInt64Type, &zeroBits);
 	CFDictionaryRef noID = request(NULL, vendor, device), shortVendor = request(idNumber, short3, device), noDevice = request(idNumber, vendor, NULL);
+	CFDictionaryRef zeroID = request(zeroNumber, vendor, device), boolID = request(kCFBooleanTrue, vendor, device);
 	CHECK(IORegistryEntrySetCFProperties(registry, noID) == kIOReturnBadArgument, "a request without a registry ID was not refused");
 	CHECK(IORegistryEntrySetCFProperties(registry, shortVendor) == kIOReturnBadArgument, "a 3 byte vendor-id was not refused");
 	CHECK(IORegistryEntrySetCFProperties(registry, noDevice) == kIOReturnBadArgument, "a request without device-id was not refused");
+	CHECK(IORegistryEntrySetCFProperties(registry, zeroID) == kIOReturnBadArgument, "registry ID 0 was not refused");
+	CHECK(IORegistryEntrySetCFProperties(registry, boolID) == kIOReturnBadArgument, "a CFBoolean registry ID was not refused");
 	CHECK(acceleratorCount(NULL) == before, "a refused request published a GPU");
 
 	CFDictionaryRef good = request(idNumber, vendor, device);
@@ -128,6 +137,13 @@ int main(void)
 	// the same GPU again
 	CHECK(IORegistryEntrySetCFProperties(registry, good) == KERN_SUCCESS, "publishing again failed");
 	CHECK(acceleratorCount(NULL) == after, "publishing the same GPU again added an IOAccelerator");
+
+	// colliding registry ID with different vendor-id must be refused
+	CFDataRef otherVendor = pciID(0x10de);
+	CFDictionaryRef conflicting = request(idNumber, otherVendor, device);
+	CHECK(IORegistryEntrySetCFProperties(registry, conflicting) == kIOReturnBadArgument,
+	      "a conflicting vendor-id on the same registry ID was not refused");
+	CHECK(acceleratorCount(NULL) == after, "a conflicting publish changed accelerator count");
 
 	IOObjectRelease(registry);
 	if (failures)

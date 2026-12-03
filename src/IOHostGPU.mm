@@ -183,12 +183,14 @@ static bool absentOrEqual(NSDictionary* properties, NSString* key, NSData* wante
 }
 
 // The first host GPU that Metal has not claimed and whose ids do not contradict the given ones: with 'strict' one that
-// has both (so they are equal), otherwise one that has none
+// has both (so they are equal), otherwise one that lacks at least one
 static IOAccelerator* unclaimedAccelerator(NSData* vendorID, NSData* deviceID, bool strict)
 {
 	for (IOObject* object : ServiceRegistry::instance()->matchingServices(@{ @"IOClass": @"IOAccelerator" }))
 	{
-		IOAccelerator* accelerator = static_cast<IOAccelerator*>(object);
+		IOAccelerator* accelerator = dynamic_cast<IOAccelerator*>(object);
+		if (!accelerator)
+			continue;
 		NSDictionary* properties = accelerator->getProperties();
 
 		if (accelerator->claimedByVulkan() ||
@@ -210,33 +212,60 @@ IOReturn DarlingGPURegistry::setProperties(NSDictionary* properties)
 	NSData* deviceID = properties[@"device-id"];
 	int64_t value;
 
-	if (![number isKindOfClass: [NSNumber class]] || !CFNumberGetValue((CFNumberRef) number, kCFNumberSInt64Type, &value) ||
+	if (number == nil || CFGetTypeID((CFTypeRef) number) != CFNumberGetTypeID() ||
+		!CFNumberGetValue((CFNumberRef) number, kCFNumberSInt64Type, &value) ||
 		![vendorID isKindOfClass: [NSData class]] || [vendorID length] != 4 ||
 		![deviceID isKindOfClass: [NSData class]] || [deviceID length] != 4)
 		return kIOReturnBadArgument;
 
 	uint64_t registryID = value;
+	if (registryID == 0)
+		return kIOReturnBadArgument;
+
 	IORegistryEntry* existing = IORegistryEntry::findById(registryID);
 	if (existing)
 	{
-		bool isAccelerator = dynamic_cast<IOAccelerator*>(existing) != nullptr;
-		// findById() added a reference
+		IOAccelerator* existingAccel = dynamic_cast<IOAccelerator*>(existing);
+		if (!existingAccel)
+		{
+			existing->release();
+			return kIOReturnBadArgument;
+		}
+		NSDictionary* existingProps = existingAccel->getProperties();
+		bool idsMatch = absentOrEqual(existingProps, @"vendor-id", vendorID) &&
+			absentOrEqual(existingProps, @"device-id", deviceID);
+		if (existingAccel->claimedByVulkan())
+		{
+			existing->release();
+			return idsMatch ? kIOReturnSuccess : kIOReturnBadArgument;
+		}
+		if (!idsMatch)
+		{
+			existing->release();
+			return kIOReturnBadArgument;
+		}
+		existingAccel->setVulkanIdentity(vendorID, deviceID);
 		existing->release();
-		return isAccelerator ? kIOReturnSuccess : kIOReturnBadArgument;
+		return kIOReturnSuccess;
 	}
 
 	IOAccelerator* accelerator = unclaimedAccelerator(vendorID, deviceID, true);
 	if (!accelerator)
 		accelerator = unclaimedAccelerator(vendorID, deviceID, false);
 
+	bool created = false;
 	if (!accelerator)
 	{
 		accelerator = new IOAccelerator(@{ @"IOMatchCategory": @"IOAccelerator" });
-		ServiceRegistry::instance()->registerService(accelerator);
-		accelerator->registerInPlane(kIOServicePlane, "IOAccelerator", IORegistryEntry::root());
+		created = true;
 	}
 
 	accelerator->changeID(registryID);
 	accelerator->setVulkanIdentity(vendorID, deviceID);
+	if (created)
+	{
+		accelerator->registerInPlane(kIOServicePlane, "IOAccelerator", IORegistryEntry::root());
+		ServiceRegistry::instance()->registerService(accelerator);
+	}
 	return kIOReturnSuccess;
 }
