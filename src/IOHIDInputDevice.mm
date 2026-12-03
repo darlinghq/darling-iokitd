@@ -90,7 +90,13 @@ static NSDictionary* propertiesOf(const struct iokitd_input& dev)
 
 	// The number of the event node identifies the device on this machine
 	const char* base = std::strrchr(dev.path, '/');
-	props[kKeyLocationID] = @(base ? std::atoi(base + 6) : 0);
+	props[kKeyLocationID] = @(base && !dev.is_virtual ? std::atoi(base + 6) : 0);
+	if (dev.is_virtual)
+	{
+		// Like the keyboard and pointer of a laptop: always there, part of the machine
+		props[@"Built-In"] = @YES;
+		props[kIOHIDVirtualFeedProperty] = @YES;
+	}
 
 	props[kKeyPrimaryUsagePage] = @1;
 	props[kKeyPrimaryUsage] = @(iokitd_input_primary_usage(&dev));
@@ -104,7 +110,10 @@ static NSDictionary* propertiesOf(const struct iokitd_input& dev)
 	props[kKeyMaxInputReportSize] = @(dev.report_size);
 	props[kKeyMaxOutputReportSize] = @(dev.has_leds ? 1 : 0);
 	props[kKeyMaxFeatureReportSize] = @0;
-	IOHIDApplyHostIdentity(props, dev.path);
+	if (!dev.is_virtual)
+		IOHIDApplyHostIdentity(props, dev.path);
+	else
+		props[@"CountryCode"] = @0;
 	return props;
 }
 
@@ -202,6 +211,10 @@ IOHIDInputDevice::IOHIDInputDevice(const struct iokitd_input& dev)
 IOHIDInputDevice::~IOHIDInputDevice()
 {
 	stopReading();
+	std::set<IOHIDVirtualFeedClient*> clients;
+	clients.swap(m_feedClients);
+	for (IOHIDVirtualFeedClient* client : clients)
+		client->deviceGone();
 	[m_properties release];
 }
 
@@ -238,6 +251,11 @@ NSDictionary* IOHIDInputDevice::getProperties()
 
 IOReturn IOHIDInputDevice::newUserClient(uint32_t type, IOUserClient** client)
 {
+	if (type == kIOHIDLibConnectTypeFeed && m_dev.is_virtual)
+	{
+		*client = new IOHIDVirtualFeedClient(this);
+		return kIOReturnSuccess;
+	}
 	if (type != kIOHIDLibConnectTypeManager)
 	{
 		*client = nullptr;
@@ -270,8 +288,31 @@ IOReturn IOHIDInputDevice::hidSetReport(uint32_t type, uint32_t reportID, const 
 	return kIOReturnSuccess;
 }
 
+IOReturn IOHIDInputDevice::feedValues(const IOHIDVirtualFeedValue* values, size_t count)
+{
+	if (!m_dev.is_virtual)
+		return kIOReturnUnsupported;
+
+	// One frame: what moved in the last frame is forgotten, the values of this one add up
+	std::vector<uint8_t> previous = m_report;
+
+	iokitd_input_clear_motion(&m_dev, m_report.data());
+	for (size_t i = 0; i < count; i++)
+		iokitd_input_apply_usage(&m_dev, m_report.data(), (uint16_t) values[i].usagePage, (uint16_t) values[i].usage,
+			values[i].value);
+	if (m_report != previous)
+	{
+		m_previous = m_report;
+		hidReportChanged(previous);
+	}
+	return kIOReturnSuccess;
+}
+
 void IOHIDInputDevice::startReading(void (^onGone)(IOHIDInputDevice*))
 {
+	if (m_dev.is_virtual)
+		return; // fed by feedValues()
+
 	m_fd = iokitd_input_open(m_dev.path);
 	if (m_fd < 0)
 	{
@@ -318,4 +359,65 @@ void IOHIDInputDevice::stopReading()
 		close(m_fd);
 		m_fd = -1;
 	}
+}
+
+IOHIDVirtualFeedClient::IOHIDVirtualFeedClient(IOHIDInputDevice* device)
+: m_device(device)
+{
+	device->addFeedClient(this);
+}
+
+IOHIDVirtualFeedClient::~IOHIDVirtualFeedClient()
+{
+	if (m_device)
+	{
+		std::vector<IOHIDVirtualFeedValue> release;
+
+		for (const auto& [page, usage] : m_held)
+			release.push_back(IOHIDVirtualFeedValue{ page, usage, 0 });
+		if (!release.empty())
+			m_device->feedValues(release.data(), release.size());
+		m_device->removeFeedClient(this);
+	}
+}
+
+const char* IOHIDVirtualFeedClient::className() const
+{
+	return "IOHIDVirtualFeedClient";
+}
+
+NSDictionary* IOHIDVirtualFeedClient::matchingDictionary()
+{
+	return @{};
+}
+
+IOExternalMethod* IOHIDVirtualFeedClient::getExternalMethodForIndex(UInt32 index)
+{
+	return nullptr;
+}
+
+IOReturn IOHIDVirtualFeedClient::externalMethod(uint32_t selector, IOExternalMethodArguments* args)
+{
+	if (!m_device)
+		return kIOReturnNoDevice;
+	if (selector != kIOHIDVirtualFeedPost)
+		return kIOReturnBadArgument;
+	if (!args->structureInput || args->structureInputSize % sizeof(IOHIDVirtualFeedValue)
+		|| args->structureInputSize / sizeof(IOHIDVirtualFeedValue) > kIOHIDVirtualFeedMaxValues)
+		return kIOReturnBadArgument;
+
+	const IOHIDVirtualFeedValue* values = static_cast<const IOHIDVirtualFeedValue*>(args->structureInput);
+	size_t count = args->structureInputSize / sizeof(IOHIDVirtualFeedValue);
+
+	for (size_t i = 0; i < count; i++)
+	{
+		// Keys (Keyboard/Keypad page) and buttons (Button page) are held; the other usages are motion
+		if (values[i].usagePage != 0x07 && values[i].usagePage != 0x09)
+			continue;
+		if (values[i].value != 0)
+			m_held.insert({ values[i].usagePage, values[i].usage });
+		else
+			m_held.erase({ values[i].usagePage, values[i].usage });
+	}
+	return m_device->feedValues(values, count);
 }

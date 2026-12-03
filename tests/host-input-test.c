@@ -196,6 +196,61 @@ static int layout(void)
 	return failures != 0;
 }
 
+/* The built-in keyboard and mouse: a described device, values applied by HID usage */
+static int builtin(void)
+{
+	struct iokitd_input kbd, mouse;
+	uint8_t descriptor[256], report[IOKITD_INPUT_MAX_REPORT];
+
+	CHECK(iokitd_input_describe_virtual(IOKITD_INPUT_KEYBOARD, &kbd) == 0);
+	CHECK(iokitd_input_describe_virtual(IOKITD_INPUT_MOUSE, &mouse) == 0);
+	CHECK(iokitd_input_describe_virtual(0, &kbd) == -1 || kbd.kind == 0);
+	iokitd_input_describe_virtual(IOKITD_INPUT_KEYBOARD, &kbd);
+	CHECK(kbd.is_virtual && mouse.is_virtual);
+	CHECK(iokitd_input_primary_usage(&kbd) == 6 && iokitd_input_primary_usage(&mouse) == 2);
+	CHECK(iokitd_input_report_descriptor(&kbd, descriptor, sizeof(descriptor)) > 0);
+	CHECK(iokitd_input_report_descriptor(&mouse, descriptor, sizeof(descriptor)) > 0);
+
+	/* the keyboard: Keyboard page usages set and clear their bits, others are ignored */
+	memset(report, 0, sizeof(report));
+	CHECK(iokitd_input_apply_usage(&kbd, report, 0x07, 0x04, 1) == 1);          /* A: bit 0 of byte 1 */
+	CHECK(report[1] == 0x01 && report[0] == 0);
+	CHECK(iokitd_input_apply_usage(&kbd, report, 0x07, 0x04, 1) == 0);          /* already down */
+	CHECK(iokitd_input_apply_usage(&kbd, report, 0x07, 0xe1, 1) == 1);          /* left shift: bit 1 of byte 0 */
+	CHECK(report[0] == 0x02);
+	CHECK(iokitd_input_apply_usage(&kbd, report, 0x07, 0x73, 1) == 1);          /* the last key: bit 7 of byte 14 */
+	CHECK(report[14] == 0x80);
+	CHECK(iokitd_input_apply_usage(&kbd, report, 0x07, 0x74, 1) == 0);          /* beyond the report */
+	CHECK(iokitd_input_apply_usage(&kbd, report, 0x09, 0x04, 1) == 0);          /* wrong page */
+	CHECK(iokitd_input_apply_usage(&kbd, report, 0x01, 0x30, 5) == 0);          /* no motion on a keyboard */
+	CHECK(iokitd_input_apply_usage(&kbd, report, 0x07, 0x04, 0) == 1 && report[1] == 0);
+	CHECK(iokitd_input_apply_usage(&kbd, report, 0x07, 0xe1, 0) == 1 && report[0] == 0);
+
+	/* the mouse: buttons 1 .. 3, motion adds up within a frame, clears at the next */
+	memset(report, 0, sizeof(report));
+	CHECK(iokitd_input_apply_usage(&mouse, report, 0x09, 1, 1) == 1 && report[0] == 0x01);
+	CHECK(iokitd_input_apply_usage(&mouse, report, 0x09, 3, 1) == 1 && report[0] == 0x05);
+	CHECK(iokitd_input_apply_usage(&mouse, report, 0x09, 4, 1) == 0);           /* a fourth button does not exist */
+	CHECK(iokitd_input_apply_usage(&mouse, report, 0x01, 0x30, 5) == 1);
+	CHECK(iokitd_input_apply_usage(&mouse, report, 0x01, 0x30, -2) == 1);
+	CHECK(iokitd_input_apply_usage(&mouse, report, 0x01, 0x31, -300) == 1);
+	CHECK(iokitd_input_apply_usage(&mouse, report, 0x01, 0x38, 2) == 1);
+	CHECK(iokitd_input_apply_usage(&mouse, report, 0x0c, 0x238, -1) == 1);
+	CHECK(report[mouse.x_offset] == 3 && report[mouse.x_offset + 1] == 0);
+	CHECK((int16_t) (report[mouse.y_offset] | report[mouse.y_offset + 1] << 8) == -300);
+	CHECK(report[mouse.wheel_offset] == 2 && (int8_t) report[mouse.hwheel_offset] == -1);
+	iokitd_input_clear_motion(&mouse, report);
+	CHECK(report[0] == 0x05);                                                   /* buttons stay */
+	for (int i = mouse.x_offset; i < mouse.report_size; i++)
+		CHECK(report[i] == 0);
+	CHECK(iokitd_input_apply_usage(&mouse, report, 0x01, 0x30, 100000) == 1);   /* clamped to 16 bits */
+	CHECK((int16_t) (report[mouse.x_offset] | report[mouse.x_offset + 1] << 8) == 32767);
+	CHECK(iokitd_input_apply_usage(&mouse, report, 0x07, 0x04, 1) == 0);        /* no keys on a mouse */
+
+	printf(failures ? "builtin: FAILED\n" : "builtin: ok\n");
+	return failures != 0;
+}
+
 static int changes_seen;
 
 static void print_report(const struct iokitd_input* dev, const uint8_t* report)
@@ -217,6 +272,8 @@ int main(int argc, char** argv)
 {
 	if (argc == 2 && !strcmp(argv[1], "layout"))
 		return layout();
+	if (argc == 2 && !strcmp(argv[1], "builtin"))
+		return builtin();
 
 	if (argc >= 3 && !strcmp(argv[1], "probe"))
 	{

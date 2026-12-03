@@ -319,6 +319,75 @@ static void clear_motion(const struct iokitd_input* dev, uint8_t* report)
 	memset(report + dev->x_offset, 0, dev->report_size - dev->x_offset);
 }
 
+void iokitd_input_clear_motion(const struct iokitd_input* dev, uint8_t* report)
+{
+	clear_motion(dev, report);
+}
+
+int iokitd_input_describe_virtual(int kind, struct iokitd_input* dev)
+{
+	memset(dev, 0, sizeof(*dev));
+	dev->is_virtual = 1;
+	dev->bustype = 0x06; /* BUS_VIRTUAL */
+	dev->kind = kind;
+
+	if (kind == IOKITD_INPUT_KEYBOARD)
+	{
+		copy_string(dev->path, sizeof(dev->path), "virtual:keyboard");
+		copy_string(dev->name, sizeof(dev->name), "Virtual Keyboard");
+		dev->report_size = IOKITD_KEYBOARD_REPORT_SIZE;
+	}
+	else if (kind == IOKITD_INPUT_MOUSE)
+	{
+		copy_string(dev->path, sizeof(dev->path), "virtual:mouse");
+		copy_string(dev->name, sizeof(dev->name), "Virtual Pointer");
+		dev->button_count = 3;
+		dev->has_wheel = dev->has_hwheel = 1;
+		dev->x_offset = 1;
+		dev->y_offset = 3;
+		dev->wheel_offset = 5;
+		dev->hwheel_offset = 6;
+		dev->report_size = 7;
+	}
+	else
+		return -1;
+	return 0;
+}
+
+int iokitd_input_apply_usage(const struct iokitd_input* dev, uint8_t* report,
+	uint16_t page, uint16_t usage, int32_t value)
+{
+	uint8_t before[IOKITD_INPUT_MAX_REPORT];
+	size_t size = dev->report_size;
+
+	if (size > sizeof(before))
+		return 0;
+	memcpy(before, report, size);
+
+	if (dev->kind == IOKITD_INPUT_KEYBOARD && page == 0x07)
+	{
+		if (usage >= 0xe0 && usage <= 0xe7)
+			set_bit(report, usage - 0xe0, value != 0);
+		else if (usage >= IOKITD_KEYBOARD_FIRST_USAGE && usage <= IOKITD_KEYBOARD_LAST_USAGE)
+			set_bit(report + 1, usage - IOKITD_KEYBOARD_FIRST_USAGE, value != 0);
+	}
+	else if (dev->kind == IOKITD_INPUT_MOUSE)
+	{
+		if (page == 0x09 && usage >= 1 && usage <= dev->button_count)
+			set_bit(report, usage - 1, value != 0);
+		else if (page == 0x01 && usage == 0x30)
+			add_motion16(report, dev->x_offset, value);
+		else if (page == 0x01 && usage == 0x31)
+			add_motion16(report, dev->y_offset, value);
+		else if (page == 0x01 && usage == 0x38 && dev->has_wheel)
+			add_motion8(report, dev->wheel_offset, value);
+		else if (page == 0x0c && usage == 0x238 && dev->has_hwheel)
+			add_motion8(report, dev->hwheel_offset, value);
+	}
+
+	return memcmp(before, report, size) != 0;
+}
+
 void iokitd_input_initial_report(int fd, const struct iokitd_input* dev, uint8_t* report)
 {
 	uint8_t keys[KEY_CNT / 8] = {0};
@@ -542,5 +611,8 @@ int iokitd_input_read(int fd, const struct iokitd_input* dev, uint8_t* report, i
 void iokitd_input_initial_report(int fd, const struct iokitd_input* dev, uint8_t* report) {}
 int iokitd_input_apply_event(const struct iokitd_input* dev, uint8_t* report, uint16_t type, uint16_t code, int32_t value) { return 0; }
 int iokitd_input_report_descriptor(const struct iokitd_input* dev, uint8_t* out, size_t size) { return -1; }
+void iokitd_input_clear_motion(const struct iokitd_input* dev, uint8_t* report) {}
+int iokitd_input_describe_virtual(int kind, struct iokitd_input* dev) { return -1; }
+int iokitd_input_apply_usage(const struct iokitd_input* dev, uint8_t* report, uint16_t page, uint16_t usage, int32_t value) { return 0; }
 
 #endif

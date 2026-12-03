@@ -87,6 +87,7 @@ struct iokitd_input
 	uint16_t bustype, vendor, product, version;
 
 	int kind;             /* enum iokitd_input_kind */
+	int is_virtual;       /* a built-in device without an evdev node (iokitd_input_describe_virtual) */
 
 	/* keyboard */
 	int has_leds;         /* EV_LED: the output report below exists */
@@ -152,6 +153,32 @@ int iokitd_input_set_leds(int fd, uint8_t leds);
 
 /* The Keyboard page usage of an evdev key code, or 0 if it has none */
 uint16_t iokitd_input_keyboard_usage(int code);
+
+/*
+ * The built-in devices. A host where no keyboard or mouse can be read (no
+ * permission for /dev/input, a container) is still a machine with a keyboard
+ * and a pointer, like every Mac: iokitd publishes one of each, whose input
+ * comes from the window system (see iokitd_input_apply_usage). The keyboard
+ * and mouse reports are those of the evdev devices above; the mouse has three
+ * buttons, a wheel and a horizontal wheel, and the keyboard no LEDs. path
+ * is "virtual:keyboard" or "virtual:mouse". Returns 0, or -1 for another kind.
+ */
+int iokitd_input_describe_virtual(int kind, struct iokitd_input* dev);
+
+/*
+ * Applies one HID input value to the report: Keyboard/Keypad page usages as
+ * for the keyboard report (value nonzero = pressed), Button page usages 1 ..
+ * button_count (nonzero = pressed), and the relative motion of Generic
+ * Desktop X (0x30), Y (0x31) and Wheel (0x38) and of Consumer AC Pan
+ * (0x0C:0x238), where value is the amount moved, added to what this frame has
+ * so far (clamped to the field). A usage the device has no field for is
+ * ignored. Returns 1 if the report changed.
+ */
+int iokitd_input_apply_usage(const struct iokitd_input* dev, uint8_t* report,
+	uint16_t page, uint16_t usage, int32_t value);
+
+/* Forgets the relative motion of the report (the start of a new frame) */
+void iokitd_input_clear_motion(const struct iokitd_input* dev, uint8_t* report);
 
 /* Generic Desktop usage of the device: 6 (Keyboard) or 2 (Mouse). */
 static inline uint16_t iokitd_input_primary_usage(const struct iokitd_input* dev)

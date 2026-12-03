@@ -39,6 +39,8 @@ struct Published
 {
 	IOService* service;
 	std::function<void()> stopReading;
+	int kind;         // IOKITD_INPUT_KEYBOARD or IOKITD_INPUT_MOUSE for a keyboard or mouse, else 0
+	bool builtIn;     // a device without a node, fed by the window system
 };
 
 struct Monitor
@@ -50,9 +52,11 @@ struct Monitor
 
 	void scan();
 	void remove(const std::string& path);
+	void updateBuiltIn();
 
 	template <class Device, class Description>
-	void publish(const std::string& path, const Description& description, const char* name, const char* kind);
+	void publish(const std::string& path, const Description& description, const char* name, const char* kind,
+		int inputKind = 0, bool builtIn = false);
 };
 
 void Monitor::remove(const std::string& path)
@@ -70,11 +74,12 @@ void Monitor::remove(const std::string& path)
 }
 
 template <class Device, class Description>
-void Monitor::publish(const std::string& path, const Description& description, const char* name, const char* kind)
+void Monitor::publish(const std::string& path, const Description& description, const char* name, const char* kind,
+	int inputKind, bool builtIn)
 {
 	Device* device = new Device(description);
 
-	devices[path] = Published{ device, [device]() { device->stopReading(); } };
+	devices[path] = Published{ device, [device]() { device->stopReading(); }, inputKind, builtIn };
 	ignored.erase(path);
 	device->registerInPlane(kIOServicePlane, name[0] ? name : "IOHIDDevice", IORegistryEntry::root());
 	registry->registerService(device);
@@ -94,7 +99,8 @@ void Monitor::scan()
 	for (auto it = devices.begin(); it != devices.end();)
 	{
 		std::string path = (it++)->first;
-		if (!present.count(path))
+		// The built-in devices have no node (updateBuiltIn() decides about them)
+		if (!present.count(path) && !devices[path].builtIn)
 			remove(path);
 	}
 	for (auto it = ignored.begin(); it != ignored.end();)
@@ -134,12 +140,40 @@ void Monitor::scan()
 
 			if (IOHIDDescriptorDevice::probe(path, input.name, input.serial, input.bustype, input.vendor, input.product, input.version,
 				false, input.has_leds != 0, &source))
-				publish<IOHIDDescriptorDevice>(path, source, input.name, input.kind == IOKITD_INPUT_KEYBOARD ? "HID keyboard" : "HID mouse");
+				publish<IOHIDDescriptorDevice>(path, source, input.name, input.kind == IOKITD_INPUT_KEYBOARD ? "HID keyboard" : "HID mouse",
+					input.kind);
 			else
-				publish<IOHIDInputDevice>(path, input, input.name, kind);
+				publish<IOHIDInputDevice>(path, input, input.name, kind, input.kind);
 		}
 		else
 			ignored[path]++;
+	}
+
+	updateBuiltIn();
+}
+
+// A machine has a keyboard and a pointer (a Mac always does, and programs that look for them take it
+// for granted), but a host where the evdev nodes cannot be read, or a container, has none that iokitd
+// can publish. So while no readable keyboard is published a built-in one is, and likewise for the
+// pointer; they take their input from the window system (IOHIDVirtualFeedClient) and are
+// unpublished again as soon as a real device of their kind is.
+void Monitor::updateBuiltIn()
+{
+	for (int kind : { IOKITD_INPUT_KEYBOARD, IOKITD_INPUT_MOUSE })
+	{
+		struct iokitd_input description;
+		bool real = false;
+
+		iokitd_input_describe_virtual(kind, &description);
+		for (const auto& [path, published] : devices)
+			if (published.kind == kind && !published.builtIn)
+				real = true;
+
+		if (real)
+			remove(description.path);
+		else if (!devices.count(description.path))
+			publish<IOHIDInputDevice>(description.path, description, description.name,
+				kind == IOKITD_INPUT_KEYBOARD ? "built-in keyboard" : "built-in pointer", kind, true);
 	}
 }
 
