@@ -39,6 +39,15 @@ mig(iokitdarling.defs)
 unset(MIG_NO_XTRACE)
 mig(powermanagement.defs)
 
+# Every out-of-line reply buffer is a fresh vm_allocate() in a user-space MIG
+# server. The xnu defs leave deallocate=FALSE because the kernel consumes the
+# buffer on copyout; user-space servers must send these replies with
+# deallocate=TRUE or they leak the reply pages.
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/iokitmigServerDealloc.c
+	COMMAND sed "s/deallocate =  FALSE/deallocate = TRUE/"
+		${CMAKE_CURRENT_BINARY_DIR}/iokitmigServer.c > ${CMAKE_CURRENT_BINARY_DIR}/iokitmigServerDealloc.c
+	DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/iokitmigServer.c VERBATIM)
+
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17")
 
 set(iokitd_sources
@@ -84,7 +93,7 @@ set(iokitd_sources
 	src/HostInputMonitor.mm
 	src/IOHostGPU.mm
 	src/IOHostBlockStorage.mm
-	${CMAKE_CURRENT_BINARY_DIR}/iokitmigServer.c
+	${CMAKE_CURRENT_BINARY_DIR}/iokitmigServerDealloc.c
 	${CMAKE_CURRENT_BINARY_DIR}/iokitmig32Server.c
 	${CMAKE_CURRENT_BINARY_DIR}/iokitdarlingServer.c
 	src/iokitDispatch.cpp
