@@ -33,6 +33,10 @@
 // that size their graphics budget from it do not assume a tiny GPU. This is the only place that
 // decides it.
 //
+// A GPU that sysfs tells nothing about (the DRM device of a Qualcomm or Apple GPU is a platform device,
+// which has no PCI ids) gets its ids, and the registry ID that Metal reports for it, from Metal through
+// DarlingGPURegistry below.
+//
 // No IOFramebuffer is published: Apple silicon Macs have none, so applications handle its absence.
 class IOHostGPU : public IOService
 {
@@ -54,6 +58,31 @@ public:
 	IOAccelerator(NSDictionary* properties) : IOHostGPU(properties) {}
 	const char* className() const override;
 	NSDictionary* matchingDictionary() override;
+
+	// The PCI ids Vulkan reports (4 byte CFData each) and whether Metal has claimed this service
+	void setVulkanIdentity(NSData* vendorID, NSData* deviceID);
+	bool claimedByVulkan() const { return m_claimedByVulkan; }
+private:
+	bool m_claimedByVulkan = false;
+};
+
+// How Metal tells iokitd about the GPUs Vulkan knows. IORegistryEntrySetCFProperties() on the one service of
+// this class takes a dictionary with
+//   IORegistryEntryID  the number -[MTLDevice registryID] answers
+//   vendor-id          4 bytes, VkPhysicalDeviceProperties::vendorID, little-endian
+//   device-id          4 bytes, VkPhysicalDeviceProperties::deviceID, little-endian
+// and makes sure an IOAccelerator with that registry ID and those ids exists, so that
+// IORegistryEntryIDMatching([device registryID]) finds it, as it does on macOS. A host GPU that sysfs
+// published without ids, or with the same ids, becomes that IOAccelerator; otherwise one is added.
+// Telling the same GPU again changes nothing.
+class DarlingGPURegistry : public IOService
+{
+public:
+	const char* className() const override;
+	NSDictionary* matchingDictionary() override;
+	IOReturn setProperties(NSDictionary* properties) override;
+
+	static void registerSelf(ServiceRegistry* targetServiceRegistry);
 };
 
 #endif

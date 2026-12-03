@@ -18,6 +18,8 @@
 */
 
 #include "IOHostGPU.h"
+#include <IOKit/IOKitKeys.h>
+#include <CoreFoundation/CFNumber.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSNumber.h>
@@ -141,4 +143,100 @@ NSDictionary* IOAccelerator::matchingDictionary()
 		@"IOProviderClass": @"IOAccelerator",
 		@"IOClass": @"IOAccelerator",
 	};
+}
+
+void IOAccelerator::setVulkanIdentity(NSData* vendorID, NSData* deviceID)
+{
+	NSMutableDictionary* properties = [m_properties mutableCopy];
+	properties[@"vendor-id"] = vendorID;
+	properties[@"device-id"] = deviceID;
+	[m_properties release];
+	m_properties = properties;
+	m_claimedByVulkan = true;
+}
+
+const char* DarlingGPURegistry::className() const
+{
+	return "DarlingGPURegistry";
+}
+
+NSDictionary* DarlingGPURegistry::matchingDictionary()
+{
+	return @{
+		@"IOProviderClass": @"DarlingGPURegistry",
+		@"IOClass": @"DarlingGPURegistry",
+	};
+}
+
+void DarlingGPURegistry::registerSelf(ServiceRegistry* targetServiceRegistry)
+{
+	DarlingGPURegistry* registry = new DarlingGPURegistry;
+	targetServiceRegistry->registerService(registry);
+	registry->registerInPlane(kIOServicePlane, "DarlingGPURegistry", IORegistryEntry::root());
+}
+
+// Whether the property holds exactly the 4 bytes of 'wanted', or is not there
+static bool absentOrEqual(NSDictionary* properties, NSString* key, NSData* wanted)
+{
+	NSData* have = properties[key];
+	return have == nil || [have isEqualToData: wanted];
+}
+
+// The first host GPU that Metal has not claimed and whose ids do not contradict the given ones: with 'strict' one that
+// has both (so they are equal), otherwise one that has none
+static IOAccelerator* unclaimedAccelerator(NSData* vendorID, NSData* deviceID, bool strict)
+{
+	for (IOObject* object : ServiceRegistry::instance()->matchingServices(@{ @"IOClass": @"IOAccelerator" }))
+	{
+		IOAccelerator* accelerator = static_cast<IOAccelerator*>(object);
+		NSDictionary* properties = accelerator->getProperties();
+
+		if (accelerator->claimedByVulkan() ||
+			!absentOrEqual(properties, @"vendor-id", vendorID) ||
+			!absentOrEqual(properties, @"device-id", deviceID))
+			continue;
+
+		bool hasIDs = properties[@"vendor-id"] != nil && properties[@"device-id"] != nil;
+		if (hasIDs == strict)
+			return accelerator;
+	}
+	return nullptr;
+}
+
+IOReturn DarlingGPURegistry::setProperties(NSDictionary* properties)
+{
+	NSNumber* number = properties[@kIORegistryEntryIDKey];
+	NSData* vendorID = properties[@"vendor-id"];
+	NSData* deviceID = properties[@"device-id"];
+	int64_t value;
+
+	if (![number isKindOfClass: [NSNumber class]] || !CFNumberGetValue((CFNumberRef) number, kCFNumberSInt64Type, &value) ||
+		![vendorID isKindOfClass: [NSData class]] || [vendorID length] != 4 ||
+		![deviceID isKindOfClass: [NSData class]] || [deviceID length] != 4)
+		return kIOReturnBadArgument;
+
+	uint64_t registryID = value;
+	IORegistryEntry* existing = IORegistryEntry::findById(registryID);
+	if (existing)
+	{
+		bool isAccelerator = dynamic_cast<IOAccelerator*>(existing) != nullptr;
+		// findById() added a reference
+		existing->release();
+		return isAccelerator ? kIOReturnSuccess : kIOReturnBadArgument;
+	}
+
+	IOAccelerator* accelerator = unclaimedAccelerator(vendorID, deviceID, true);
+	if (!accelerator)
+		accelerator = unclaimedAccelerator(vendorID, deviceID, false);
+
+	if (!accelerator)
+	{
+		accelerator = new IOAccelerator(@{ @"IOMatchCategory": @"IOAccelerator" });
+		ServiceRegistry::instance()->registerService(accelerator);
+		accelerator->registerInPlane(kIOServicePlane, "IOAccelerator", IORegistryEntry::root());
+	}
+
+	accelerator->changeID(registryID);
+	accelerator->setVulkanIdentity(vendorID, deviceID);
+	return kIOReturnSuccess;
 }
