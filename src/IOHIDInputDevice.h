@@ -21,11 +21,37 @@
 #define IOKITD_IOHIDINPUTDEVICE_H
 
 #include "IOService.h"
+#include "IOUserClient.h"
 #include "ServiceRegistry.h"
 #include "HostInput.h"
 #include "IOHIDLibUserClient.h"
+#include <set>
+#include <utility>
 #include <string>
 #include <vector>
+
+// The built-in devices (HostInput.h, iokitd_input_describe_virtual) take their
+// input from the window system: a process that receives keyboard and pointer
+// events of its windows opens a connection of this type to the device and
+// posts the values. The connection has one method, kIOHIDVirtualFeedPost,
+// whose structure input is an array of IOHIDVirtualFeedValue, taken as one
+// frame (one input report, motion adds up within it). The devices carry the
+// property kIOHIDVirtualFeedProperty (true), which is how a process finds them.
+enum {
+	kIOHIDLibConnectTypeFeed = 0x46454544, // "FEED"
+	kIOHIDVirtualFeedPost = 0,
+};
+#define kIOHIDVirtualFeedProperty @"DarlingVirtualHIDFeed"
+#define kIOHIDVirtualFeedMaxValues 64
+
+struct IOHIDVirtualFeedValue
+{
+	uint32_t usagePage;
+	uint32_t usage;
+	int32_t value;   // pressed (nonzero) or released for keys and buttons, the amount moved for relative axes
+};
+
+class IOHIDVirtualFeedClient;
 
 // A keyboard or mouse of the host, published as an IOHIDDevice service while
 // the evdev node exists. It carries the properties IOHIDManager matches and
@@ -56,6 +82,11 @@ public:
 	const std::vector<uint8_t>* hidOutputReport(uint32_t reportID) const override;
 	IOReturn hidSetReport(uint32_t type, uint32_t reportID, const uint8_t* data, size_t length) override;
 
+	// The built-in devices only: applies a frame of values from a window system connection
+	IOReturn feedValues(const IOHIDVirtualFeedValue* values, size_t count);
+	void addFeedClient(IOHIDVirtualFeedClient* client) { m_feedClients.insert(client); }
+	void removeFeedClient(IOHIDVirtualFeedClient* client) { m_feedClients.erase(client); }
+
 	std::string path() const { return m_dev.path; }
 	const struct iokitd_input& description() const { return m_dev; }
 	const std::vector<uint8_t>& report() const { return m_report; }
@@ -71,8 +102,30 @@ private:
 	std::vector<uint8_t> m_leds;      // the LED output report, one byte, if the keyboard has LEDs
 	std::vector<IOHIDElementDescription> m_elements;
 	NSDictionary* m_properties;
+	std::set<IOHIDVirtualFeedClient*> m_feedClients;
 	int m_fd = -1;
 	dispatch_source_t m_readSource = nullptr;
+};
+
+// The connection a window system process feeds a built-in device through
+class IOHIDVirtualFeedClient : public IOUserClient
+{
+public:
+	explicit IOHIDVirtualFeedClient(IOHIDInputDevice* device);
+	~IOHIDVirtualFeedClient();
+
+	const char* className() const override;
+	NSDictionary* matchingDictionary() override;
+	IOExternalMethod* getExternalMethodForIndex(UInt32 index) override;
+	IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments* arguments) override;
+
+	void deviceGone() { m_device = nullptr; }
+
+private:
+	IOHIDInputDevice* m_device;
+	// The keys and buttons (page, usage) this connection holds down: a process that goes away with a key down
+	// does not leave it down
+	std::set<std::pair<uint32_t, uint32_t>> m_held;
 };
 
 #endif

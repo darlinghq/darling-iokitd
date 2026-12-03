@@ -38,6 +38,9 @@ def check(ok, what):
 out = subprocess.run([exe, "layout"], capture_output=True, text=True)
 check(out.returncode == 0 and "layout: ok" in out.stdout, "descriptors and event folding\n" + out.stdout)
 
+out = subprocess.run([exe, "builtin"], capture_output=True, text=True)
+check(out.returncode == 0 and "builtin: ok" in out.stdout, "built-in keyboard and mouse: values by HID usage\n" + out.stdout)
+
 # --- uinput ---------------------------------------------------------------
 def _IOC(d, t, nr, size): return (d << 30) | (size << 16) | (ord(t) << 8) | nr
 UI_DEV_CREATE = _IOC(0, 'U', 1, 0)
