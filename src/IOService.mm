@@ -22,6 +22,8 @@
 #include "IOInterestNotification.h"
 #include <algorithm>
 #include <cstring>
+#include <IOKit/IOKitKeys.h>
+#include <CoreFoundation/CFNumber.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSString.h>
 
@@ -51,6 +53,18 @@ bool IOService::matches(NSDictionary* dict)
 		if ([key isEqualToString: @"IOProviderClass"])
 		{
 			if ([expectedValue isKindOfClass:[NSString class]] && !conformsTo([(NSString*) expectedValue UTF8String]))
+				return false;
+			continue;
+		}
+
+		// The registry ID is not a property of the service. As in the kernel's matching, a value that is
+		// not a number is skipped.
+		if ([key isEqualToString: @kIORegistryEntryIDKey])
+		{
+			int64_t wanted;
+			if (CFGetTypeID(expectedValue) == CFNumberGetTypeID() &&
+				CFNumberGetValue((CFNumberRef) expectedValue, kCFNumberSInt64Type, &wanted) &&
+				uint64_t(wanted) != id())
 				return false;
 			continue;
 		}
