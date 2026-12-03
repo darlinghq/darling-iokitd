@@ -27,6 +27,10 @@
 
 class IOServiceNotification;
 
+// Unserializes a dictionary that a request carries out of line (binary form, or else XML). The caller
+// releases the result; nil if the buffer is not a dictionary.
+NSDictionary* unserializeMatchingOutOfLine(const char* matching, mach_msg_type_number_t matchingCnt);
+
 class ServiceRegistry
 {
 private:

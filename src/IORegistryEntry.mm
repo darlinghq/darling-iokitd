@@ -7,6 +7,7 @@
 #include <IOKit/IOReturn.h>
 #include <sstream>
 #include "IOIterator.h"
+#include "ServiceRegistry.h"
 extern "C" {
 #include "iokitmigServer.h"
 }
@@ -48,6 +49,14 @@ IORegistryEntry::~IORegistryEntry()
 	}
 }
 
+void IORegistryEntry::changeID(uint64_t newID)
+{
+	std::unique_lock l(m_entriesByIdMutex);
+	m_entriesById.erase(m_id);
+	m_id = newID;
+	m_entriesById.emplace(m_id, this);
+}
+
 IORegistryEntry* IORegistryEntry::findById(uint64_t id)
 {
 	std::shared_lock l(m_entriesByIdMutex);
@@ -63,6 +72,11 @@ IORegistryEntry* IORegistryEntry::findById(uint64_t id)
 NSDictionary* IORegistryEntry::getProperties()
 {
 	return @{};
+}
+
+IOReturn IORegistryEntry::setProperties(NSDictionary* properties)
+{
+	return kIOReturnUnsupported;
 }
 
 const char* IORegistryEntry::className() const
@@ -682,6 +696,32 @@ kern_return_t is_io_registry_entry_get_property_bin
 	// The reply is the value itself, which IORegistryEntryCreateCFProperty()
 	// returns as is.
 	return serializeOutOfLine(value, properties, propertiesCnt);
+}
+
+kern_return_t is_io_registry_entry_set_properties
+(
+	mach_port_t registry_entry,
+	io_buf_ptr_t properties,
+	mach_msg_type_number_t propertiesCnt,
+	kern_return_t *result
+)
+{
+	NSDictionary* dict = unserializeMatchingOutOfLine(properties, propertiesCnt);
+
+	// The out-of-line buffer was mapped into this task for this request.
+	if (properties)
+		vm_deallocate(mach_task_self(), (vm_address_t) properties, propertiesCnt);
+
+	IORegistryEntry* e = dynamic_cast<IORegistryEntry*>(IOObject::lookup(registry_entry));
+	if (!dict || !e)
+		*result = kIOReturnBadArgument;
+	else
+		*result = e->setProperties(dict);
+
+	if (dict)
+		CFRelease((CFTypeRef) dict);
+
+	return KERN_SUCCESS;
 }
 
 kern_return_t is_io_registry_entry_get_property_bin_buf

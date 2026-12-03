@@ -1,6 +1,7 @@
 #ifndef IOKIT_IOREGISTRYENTRY_H
 #define IOKIT_IOREGISTRYENTRY_H
 #include "IOObject.h"
+#include <IOKit/IOReturn.h>
 #include <unordered_map>
 #include <string>
 #include <string_view>
@@ -16,6 +17,9 @@ public:
 	~IORegistryEntry();
 	virtual NSDictionary* getProperties();
 
+	// IORegistryEntrySetCFProperties(): a service defines what setting properties on it does
+	virtual IOReturn setProperties(NSDictionary* properties);
+
 	const char* className() const override;
 	bool conformsTo(const char* className) override;
 
@@ -26,6 +30,9 @@ public:
 	std::set<IORegistryEntry*> getChildren(const char* plane);
 	std::string getName(const char* plane = nullptr);
 	uint64_t id() const { return m_id; }
+
+	// Gives the entry another registry ID. No entry may have 'newID' already.
+	void changeID(uint64_t newID);
 
 	static IORegistryEntry* root();
 
