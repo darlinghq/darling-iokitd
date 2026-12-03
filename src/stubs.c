@@ -91,18 +91,6 @@ kern_return_t is_io_connect_set_properties
     return KERN_NOT_SUPPORTED;
 }
 
-kern_return_t is_io_registry_entry_set_properties
-(
-	mach_port_t registry_entry,
-	io_buf_ptr_t properties,
-	mach_msg_type_number_t propertiesCnt,
-	kern_return_t *result
-)
-{
-    STUB();
-    return KERN_NOT_SUPPORTED;
-}
-
 kern_return_t is_io_service_get_busy_state
 (
 	mach_port_t service,

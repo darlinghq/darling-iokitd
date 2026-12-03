@@ -143,7 +143,7 @@ static NSDictionary* unserializeMatching(const char* matching, mach_msg_type_num
 // Unserializes the matching dictionary of an out-of-line request: the binary form, or else the XML
 // form. The XML parser reads up to a NUL, so a buffer that does not end in one is refused instead of
 // being read past its end. The caller releases the result.
-static NSDictionary* unserializeMatchingOutOfLine(const char* matching, mach_msg_type_number_t matchingCnt)
+NSDictionary* unserializeMatchingOutOfLine(const char* matching, mach_msg_type_number_t matchingCnt)
 {
 	CFStringRef errorString = nullptr;
 	CFTypeRef criteria = nullptr;

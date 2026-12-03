@@ -141,6 +141,7 @@ static void discoverAllDevices()
 	size_t drmDisplays = IODisplayConnectDRM::discoverDevices(registry);
 	IODisplayConnectX11::discoverDevices(registry, drmDisplays == 0);
 	IOHostGPU::registerSelf(registry);
+	DarlingGPURegistry::registerSelf(registry);
 	IOBlockStorageDriver::registerSelf(registry);
 	IOSurfaceRoot::registerSelf(registry);
 	IOPMrootDomain::registerSelf(registry);
