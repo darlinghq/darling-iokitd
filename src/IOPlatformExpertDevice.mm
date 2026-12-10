@@ -137,6 +137,7 @@ void IOPlatformExpertDevice::registerSelf(ServiceRegistry* targetServiceRegistry
 	// the device tree plane has no entries under Darling, so a client that walks it —
 	// IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/…"), or launchd's own
 	// lookup of IODeviceTree:/chosen (src/launchd/support/launchctl.c) — finds nothing.
-	// Register the platform expert device there too, so the plane has a child to start from.
-	device->registerInPlane(kIODeviceTreePlane, "Platform", IORegistryEntry::root());
+	// Register the platform expert device there too, so the plane has a child to start from. On macOS that child is
+	// the platform expert device under the same name it has in the IOService plane (the model).
+	device->registerInPlane(kIODeviceTreePlane, name.c_str(), IORegistryEntry::root());
 }
