@@ -203,44 +203,14 @@ IOExternalMethod *IOSurfaceRoot::getExternalMethodForIndex(UInt32 index)
 
 IOReturn IOSurfaceRoot::createSurface(const void* inputData, void* outputData, IOByteCount inputCount, IOByteCount* outputCount)
 {
-	// This method does not describe the surface it makes. The reply buffer arrives with the client's capacity as
-	// its size and holds stale bytes of this process's stack; leaving the size alone would hand them to the client
-	// as a reply, and the IOSurface framework can take them for a complete surface description. An empty reply
-	// tells it to allocate the surface itself.
+	// IOSurfaceRoot keeps no surfaces: every other selector (release, lock, unlock, lookup, use counts, Mach ports)
+	// is unsupported, and the IOSurface framework allocates and shares surface memory itself. A surface made here
+	// could never be locked or released, so none is made and nothing is allocated. The answer is "not supported"
+	// with an empty reply, which the framework treats like an absent IOSurfaceRoot and allocates the surface in the
+	// client. The reply size is set explicitly because the buffer arrives with the client's capacity as its size
+	// and holds stale bytes of this process's stack.
 	*outputCount = 0;
-
-	if (!hasDisplay())
-		return KERN_FAILURE;
-		
-	CFStringRef errorString;
-	CFTypeRef cf = IOCFUnserializeBinary(static_cast<const char*>(inputData), inputCount, nullptr, 0, &errorString);
-
-	if (!cf)
-	{
-		CFShow(errorString);
-		CFRelease(errorString);
-		return KERN_INVALID_ARGUMENT;
-	}
-	if (CFGetTypeID(cf) != CFDictionaryGetTypeID())
-	{
-		CFRelease(cf);
-		return KERN_INVALID_ARGUMENT;
-	}
-
-	IOReturn ret = KERN_SUCCESS;
-	
-	try
-	{
-		IOSurface* surface = new IOSurface(m_nextSurfaceID++, (NSDictionary*) cf);
-	}
-	catch (const std::exception& e)
-	{
-		std::cerr << "Error in IOSurfaceRoot::createSurface(): " << e.what() << std::endl;
-		ret = KERN_INVALID_ARGUMENT;
-	}
-
-	CFRelease(cf);
-	return ret;
+	return KERN_NOT_SUPPORTED;
 }
 
 IOReturn IOSurfaceRoot::releaseSurface(IOSurfaceID surfaceID)

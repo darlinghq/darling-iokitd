@@ -1,8 +1,8 @@
 // Guest test (Darling, iokitd running): what IOSurfaceRoot answers to its create selector.
 //
 // The IOSurface framework passes the selector a reply buffer and uses the surface that IOSurfaceRoot describes
-// in it, if the reply looks complete. IOSurfaceRoot does not describe surfaces yet, so a successful answer must
-// come with an empty reply (size 0). A reply left at the buffer's capacity carries stale bytes of the service's
+// in it, if the reply looks complete. IOSurfaceRoot keeps no surfaces and describes none, so it must not answer
+// success. A reply left at the buffer's capacity carries stale bytes of the service's
 // own stack, which can look like a complete surface description and make the framework use an address that
 // belongs to nothing (a later IOSurfaceLock then fails and the base address is NULL). The service is first
 // made to leave other data on its stack, by selectors that answer with output.
@@ -72,8 +72,9 @@ int main(void)
 		memset(reply, 0xa5, sizeof(reply));
 		replyLength = sizeof(reply);
 		kern_return_t ret = IOConnectCallMethod(connect, kMethodCreate, NULL, 0, CFDataGetBytePtr(data), CFDataGetLength(data), NULL, NULL, reply, &replyLength);
-		if (ret == KERN_SUCCESS && replyLength != 0) {
-			printf("FAIL: round %d: success with a reply of %zu bytes; the service describes no surface\n", round, replyLength);
+		// The reply of a failed call is not used by clients; a successful one would have to describe a surface.
+		if (ret == KERN_SUCCESS) {
+			printf("FAIL: round %d: success (reply of %zu bytes) for a surface that the service keeps nowhere\n", round, replyLength);
 			return 1;
 		}
 	}
