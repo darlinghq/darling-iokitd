@@ -127,6 +127,11 @@ IOReturn IOSurfaceRoot::newUserClient(uint32_t type, IOUserClient** client)
 		*client = nullptr;
 		return kIOReturnUnsupported;
 	}
+	// The caller drops one send right of the returned user client once the reply has carried its own. Handing
+	// the service itself back must therefore add one, or the right that the daemon holds on the service for
+	// good is spent by the first open: once every client let go of the service, its no-senders notification
+	// would delete the service, which is not heap allocated, and iokitd would crash.
+	retain();
 	*client = this;
 	return kIOReturnSuccess;
 }
