@@ -203,6 +203,12 @@ IOExternalMethod *IOSurfaceRoot::getExternalMethodForIndex(UInt32 index)
 
 IOReturn IOSurfaceRoot::createSurface(const void* inputData, void* outputData, IOByteCount inputCount, IOByteCount* outputCount)
 {
+	// This method does not describe the surface it makes. The reply buffer arrives with the client's capacity as
+	// its size and holds stale bytes of this process's stack; leaving the size alone would hand them to the client
+	// as a reply, and the IOSurface framework can take them for a complete surface description. An empty reply
+	// tells it to allocate the surface itself.
+	*outputCount = 0;
+
 	if (!hasDisplay())
 		return KERN_FAILURE;
 		
