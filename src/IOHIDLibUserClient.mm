@@ -19,6 +19,7 @@
 
 #include "IOHIDLibUserClient.h"
 #include "IOAsyncCompletion.h"
+#include "HostHIDQueueLayout.h"
 #import <Foundation/NSDictionary.h>
 #include <IOKit/IODataQueueClient.h>
 #include <IOKit/IODataQueueShared.h>
@@ -56,6 +57,7 @@ struct IOHIDLibUserClient::Queue
 	std::set<uint32_t> cookies;
 	bool started = false;
 	int fd = -1;
+	void* base = nullptr; // the mapping, memorySize bytes
 	IODataQueueMemory* memory = nullptr;
 	size_t memorySize = 0;
 	mach_port_t port = MACH_PORT_NULL;
@@ -525,7 +527,7 @@ IOReturn IOHIDLibUserClient::createQueue(IOExternalMethodArguments* args)
 	uint32_t depth = uint32_t(args->scalarInput[1]) ? uint32_t(args->scalarInput[1]) : kDefaultQueueDepth;
 	uint32_t entry = kEntryOverhead + alignWord(m_device->hidMaxInputReportSize() + 1);
 	size_t queueSize = size_t(depth) * entry;
-	size_t total = DATA_QUEUE_MEMORY_HEADER_SIZE + queueSize + DATA_QUEUE_MEMORY_APPENDIX_SIZE;
+	size_t total = iokitd_hid_queue_total(queueSize);
 	std::unique_ptr<Queue> q(new Queue);
 	char name[64];
 
@@ -547,10 +549,9 @@ IOReturn IOHIDLibUserClient::createQueue(IOExternalMethodArguments* args)
 		close(q->fd);
 		return kIOReturnNoMemory;
 	}
-	q->memory = static_cast<IODataQueueMemory*>(memory);
+	q->base = memory;
 	q->memorySize = total;
-	std::memset(memory, 0, total);
-	q->memory->queueSize = queueSize;
+	q->memory = iokitd_hid_queue_init(memory, queueSize);
 
 	uint64_t token = q->token;
 
@@ -561,12 +562,13 @@ IOReturn IOHIDLibUserClient::createQueue(IOExternalMethodArguments* args)
 
 void IOHIDLibUserClient::freeQueue(Queue& q)
 {
-	if (q.memory)
-		munmap(q.memory, q.memorySize);
+	if (q.base)
+		munmap(q.base, q.memorySize);
 	if (q.fd >= 0)
 		close(q.fd);
 	if (MACH_PORT_VALID(q.port))
 		mach_port_deallocate(mach_task_self(), q.port);
+	q.base = nullptr;
 	q.memory = nullptr;
 	q.fd = -1;
 	q.port = MACH_PORT_NULL;
