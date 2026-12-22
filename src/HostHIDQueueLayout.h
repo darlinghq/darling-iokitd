@@ -25,6 +25,9 @@
 #include <IOKit/hid/IOHIDLibUserClient.h>
 #include <string.h>
 
+// IOHIDLib of every architecture looks for the queue 8 bytes into the mapping
+_Static_assert(sizeof(IOHIDQueueHeader) == 8, "IOHIDQueueHeader size");
+
 // The memory a client maps for a queue: an IOHIDQueueHeader, then the
 // IODataQueueMemory, whose queueSize counts neither the header nor the appendix.
 static inline size_t iokitd_hid_queue_total(size_t queueSize)

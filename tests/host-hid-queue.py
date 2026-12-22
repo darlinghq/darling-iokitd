@@ -35,6 +35,7 @@ SHIMS = {
     "libkern/OSAtomic.h": "",
     "IOKit/OSMessageNotification.h": "",
     "libkern/OSTypes.h": """#pragma once
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 typedef uint32_t UInt32;
@@ -83,20 +84,19 @@ enum { kIOReturnSuccess, kIOReturnError, kIOReturnBadArgument, kIOReturnUnderrun
     "IOKit/hid/IOHIDLibUserClient.h": "#pragma once\n#include <stdint.h>\n" + typedef.group(0) + "\n",
 }
 
-work = tempfile.mkdtemp(prefix="hid-queue-test.")
-for name, text in SHIMS.items():
-    os.makedirs(os.path.dirname(os.path.join(work, name)), exist_ok=True)
-    with open(os.path.join(work, name), "w") as f:
-        f.write(text)
-shutil.copy(shared, os.path.join(work, "IOKit", "IODataQueueShared.h"))
-shutil.copy(os.path.join(iokituser, "IODataQueueClient.h"), os.path.join(work, "IOKit", "IODataQueueClient.h"))
+with tempfile.TemporaryDirectory(prefix="hid-queue-test.") as work:
+    for name, text in SHIMS.items():
+        os.makedirs(os.path.dirname(os.path.join(work, name)), exist_ok=True)
+        with open(os.path.join(work, name), "w") as f:
+            f.write(text)
+    shutil.copy(shared, os.path.join(work, "IOKit", "IODataQueueShared.h"))
+    shutil.copy(os.path.join(iokituser, "IODataQueueClient.h"), os.path.join(work, "IOKit", "IODataQueueClient.h"))
 
-cc = ["clang", "-g", "-fsanitize=address", "-I", work, "-I", os.path.join(here, "..", "src"), "-I", iokituser]
-obj = os.path.join(work, "client.o")
-exe = os.path.join(work, "test")
-subprocess.check_call(cc + ["-w", "-c", "-o", obj, client])
-subprocess.check_call(cc + ["-Wall", "-o", exe, os.path.join(here, "host-hid-queue-test.c"), obj])
-status = subprocess.call([exe])
+    cc = ["clang", "-g", "-fsanitize=address", "-I", work, "-I", os.path.join(here, "..", "src"), "-I", iokituser]
+    obj = os.path.join(work, "client.o")
+    exe = os.path.join(work, "test")
+    subprocess.check_call(cc + ["-w", "-c", "-o", obj, client])
+    subprocess.check_call(cc + ["-Wall", "-o", exe, os.path.join(here, "host-hid-queue-test.c"), obj])
+    status = subprocess.call([exe])
 
-shutil.rmtree(work, ignore_errors=True)
 sys.exit(1 if status else 0)

@@ -12,11 +12,12 @@
    ./iohid-input-report
 
  iokitd publishes the built-in keyboard only while it can read no keyboard of
- the host under /dev/input; otherwise this prints SKIP and exits 0.
+ the host under /dev/input. With another keyboard published instead this prints
+ SKIP and exits 0; with no keyboard at all it fails.
 
- Checked: the input report callback gets the report with the A key down and
- then up; the input value callback and an IOHIDQueue get the same two values;
- IOHIDDeviceGetReportWithCallback calls back once with the length of the
+ Checked: the input report callback gets the whole report with the A key down
+ and then up; the input value callback and an IOHIDQueue get the same two
+ values; with A down, IOHIDDeviceGetReportWithCallback calls back once with that
  report; IOHIDDeviceSetProperty of MaxReportBufferCount succeeds.
 */
 #include <IOKit/IOKitLib.h>
@@ -51,7 +52,7 @@ struct seen
 	int reports, down, values, queued, gets;
 	long value, queuedValue;
 	IOReturn getResult;
-	CFIndex getLength;
+	CFIndex size, length, getLength; // size is MaxInputReportSize
 };
 
 static void inputReport(void* context, IOReturn result, void* sender, IOHIDReportType type, uint32_t reportID,
@@ -60,6 +61,7 @@ static void inputReport(void* context, IOReturn result, void* sender, IOHIDRepor
 	struct seen* s = context;
 
 	s->reports++;
+	s->length = length;
 	// the byte after the modifiers starts with usage 4
 	s->down = length > 1 && (report[1] & 1);
 }
@@ -108,7 +110,7 @@ static void waitFor(struct seen* s, int down)
 {
 	for (int i = 0; i < 100; i++)
 	{
-		if (s->reports && s->down == down && s->values && s->value == down && s->queued && s->queuedValue == down)
+		if (s->reports && s->length == s->size && s->down == down && s->values && s->value == down && s->queued && s->queuedValue == down)
 			return;
 		run(0.05);
 	}
@@ -123,7 +125,7 @@ static void key(io_connect_t feed, struct seen* s, int down)
 		down ? "feed A down" : "feed A up");
 	waitFor(s, down);
 	printf("-- A %s\n", down ? "down" : "up");
-	check(s->reports && s->down == down, "input report callback");
+	check(s->reports && s->length == s->size && s->down == down, "input report callback");
 	check(s->values && s->value == down, "input value callback");
 	check(s->queued && s->queuedValue == down, "IOHIDQueue");
 }
@@ -136,22 +138,28 @@ static int number(CFTypeRef v)
 	return n;
 }
 
-static io_service_t builtInKeyboard(void)
+// The built-in keyboard, and in others the number of other keyboards
+static io_service_t builtInKeyboard(int* others)
 {
 	io_iterator_t it;
 	io_service_t service, found = IO_OBJECT_NULL;
 
 	if (IOServiceGetMatchingServices(kIOMasterPortDefault, IOServiceMatching("IOHIDDevice"), &it) != KERN_SUCCESS)
 		return IO_OBJECT_NULL;
-	while (!found && (service = IOIteratorNext(it)))
+	while ((service = IOIteratorNext(it)))
 	{
 		CFTypeRef feed = IORegistryEntryCreateCFProperty(service, CFSTR("DarlingVirtualHIDFeed"), NULL, 0);
 		CFTypeRef usage = IORegistryEntryCreateCFProperty(service, CFSTR("PrimaryUsage"), NULL, 0);
 
-		if (feed == kCFBooleanTrue && number(usage) == 6)
+		int keyboard = number(usage) == 6;
+
+		if (keyboard && feed == kCFBooleanTrue && !found)
 			found = service;
 		else
+		{
+			*others += keyboard;
 			IOObjectRelease(service);
+		}
 		if (feed) CFRelease(feed);
 		if (usage) CFRelease(usage);
 	}
@@ -163,14 +171,18 @@ int main(void)
 {
 	static struct seen s;
 	static uint8_t buffer[REPORT_MAX], getBuffer[REPORT_MAX];
-	io_service_t service = builtInKeyboard();
+	int others = 0;
+	io_service_t service = builtInKeyboard(&others);
 	io_connect_t feed = IO_OBJECT_NULL;
 
-	if (!service)
+	if (!service && others)
 	{
 		printf("SKIP: no built-in keyboard (a keyboard of the host is readable)\n");
 		return 0;
 	}
+	check(service != IO_OBJECT_NULL, "a keyboard is published");
+	if (failed)
+		return 1;
 	IOHIDDeviceRef device = IOHIDDeviceCreate(kCFAllocatorDefault, service);
 	check(device && IOHIDDeviceOpen(device, kIOHIDOptionsTypeNone) == kIOReturnSuccess, "open the keyboard");
 	check(IOServiceOpen(service, mach_task_self(), FEED_CONNECT_TYPE, &feed) == KERN_SUCCESS, "open the feed");
@@ -181,6 +193,7 @@ int main(void)
 	check(size > 1 && size <= REPORT_MAX, "MaxInputReportSize");
 	if (failed)
 		return 1;
+	s.size = size;
 
 	IOHIDDeviceScheduleWithRunLoop(device, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode);
 	IOHIDDeviceRegisterInputReportCallback(device, buffer, size, inputReport, &s);
@@ -203,8 +216,8 @@ int main(void)
 	IOHIDQueueStart(queue);
 
 	key(feed, &s, 1);
-	key(feed, &s, 0);
 
+	// while A is down: an empty report would not show it
 	CFIndex length = size;
 	IOReturn result = IOHIDDeviceGetReportWithCallback(device, kIOHIDReportTypeInput, 0, getBuffer, &length, 1.0,
 		gotReport, &s);
@@ -212,8 +225,9 @@ int main(void)
 	for (int i = 0; i < 100 && !s.gets; i++)
 		run(0.05);
 	run(0.5); // a second call would be wrong
-	check(s.gets == 1 && s.getResult == kIOReturnSuccess && s.getLength == size,
-		"the report callback is called once with the length of the report");
+	check(s.gets == 1 && s.getResult == kIOReturnSuccess && s.getLength == size && (getBuffer[1] & 1),
+		"the report callback is called once with the report");
+	key(feed, &s, 0);
 
 	int count = 8;
 	CFNumberRef countNumber = CFNumberCreate(NULL, kCFNumberIntType, &count);
