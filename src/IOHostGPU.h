@@ -37,6 +37,10 @@
 // which has no PCI ids) gets its ids, and the registry ID that Metal reports for it, from Metal through
 // DarlingGPURegistry below.
 //
+// A GPU that is a PCI device also gets an IOPCIDevice (see IOPCIDevice.h), which the accelerator is a
+// child of. No "IOGLBundleName", "MetalPluginName" or "PerformanceStatistics" are published: Darling has
+// no driver bundles to name and no counters that every host driver offers.
+//
 // No IOFramebuffer is published: Apple silicon Macs have none, so applications handle its absence.
 class IOHostGPU : public IOService
 {
@@ -45,9 +49,11 @@ protected:
 public:
 	NSDictionary* getProperties() override;
 
-	// Creates the services for the DRM devices found in sysfs_drm_directory
-	// (the host's /sys is visible below /Volumes/SystemRoot)
-	static void registerSelf(ServiceRegistry* targetServiceRegistry, const char* sysfs_drm_directory = "/Volumes/SystemRoot/sys/class/drm");
+	// Creates the services for the DRM devices found in sysfs_drm_directory, with names from the first
+	// of the pci.ids files that can be read (the host's /sys and /usr are visible below
+	// /Volumes/SystemRoot). pci_ids_paths ends with nullptr.
+	static void registerSelf(ServiceRegistry* targetServiceRegistry, const char* sysfs_drm_directory,
+		const char* pci_ids_paths[]);
 protected:
 	NSDictionary* m_properties;
 };
