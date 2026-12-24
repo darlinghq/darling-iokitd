@@ -61,6 +61,8 @@ typedef struct
 {
 	// The connector's name without the card prefix, e.g. "eDP-1"
 	char name[64];
+	// The card it belongs to, e.g. "card1"
+	char card[32];
 	int enabled;
 	// The raw EDID, or NULL/0 if the connector has none (malloc'd)
 	uint8_t* edid;

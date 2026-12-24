@@ -19,7 +19,6 @@
 
 #include "IODisplayConnectDRM.h"
 #include "IOPCIDevice.h"
-#include <string>
 #include "HostDisplay.h"
 #import <Foundation/NSData.h>
 #import <Foundation/NSString.h>
@@ -62,9 +61,8 @@ size_t IODisplayConnectDRM::discoverDevices(ServiceRegistry* targetServiceRegist
 		IODisplayConnectDRM* ioDisplay = new IODisplayConnectDRM(props);
 		targetServiceRegistry->registerService(ioDisplay);
 
-		// below the GPU the connector ("cardN-<connector>") belongs to, as a display of a Mac
-		std::string connector = connectors[i].name;
-		IORegistryEntry* parent = IOPCIDevice::forCard(connector.substr(0, connector.find('-')));
+		// below the GPU the connector belongs to, as a display of a Mac
+		IORegistryEntry* parent = IOPCIDevice::forCard(connectors[i].card);
 		if (!parent)
 		{
 			if (!root)
