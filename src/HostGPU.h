@@ -39,7 +39,7 @@ struct host_gpu
 	uint32_t subsystem_vendor_id, subsystem_id;
 	uint32_t revision_id;
 	uint32_t class_code;	// base class, subclass and programming interface, 24 bits
-	unsigned bus, device, function;
+	unsigned domain, bus, device, function;
 	int boot_vga;			// the GPU the firmware started the console on
 	uint64_t vram_bytes;	// 0 if the driver does not tell
 };

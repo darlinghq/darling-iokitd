@@ -20,15 +20,39 @@
 #include "IOHostGPU.h"
 #include "IOPCIDevice.h"
 #include "HostGPU.h"
+#include "HostNVML.h"
+#include <elfcalls.h>
 #include <IOKit/IOKitKeys.h>
 #include <CoreFoundation/CFNumber.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSNumber.h>
 #include <sys/sysctl.h>
+#include <string.h>
 #include <unistd.h>
 
 static const size_t kMaxGPUs = 16;
+
+extern "C" struct elf_calls* _elfcalls;
+
+static void* openHostLibrary(const char* name)
+{
+	return _elfcalls->dlopen(name);
+}
+
+static void* findHostSymbol(void* library, const char* symbol)
+{
+	return _elfcalls->dlsym(library, symbol);
+}
+
+// The video memory of the GPU as its driver tells it, 0 if it does not
+static uint64_t driverVideoMemory(const host_gpu& gpu)
+{
+	if (gpu.vram_bytes != 0 || !gpu.is_pci || strcmp(gpu.driver, "nvidia") != 0 ||
+		!_elfcalls || !_elfcalls->dlopen || !_elfcalls->dlsym)
+		return gpu.vram_bytes;
+	return host_nvml_vram(openHostLibrary, findHostSymbol, &gpu);
+}
 
 // A PCI id as the 4 little-endian bytes that IOPCIDevice's "vendor-id" and "device-id" are
 static NSData* pciID(uint32_t value)
@@ -88,7 +112,9 @@ void IOHostGPU::registerSelf(ServiceRegistry* targetServiceRegistry, const char*
 
 		// the memory of the GPU itself if the driver tells, otherwise a share of system memory
 		// (our policy, see the header)
-		uint64_t bytes = gpu.vram_bytes != 0 ? gpu.vram_bytes : systemMemoryShare();
+		uint64_t bytes = driverVideoMemory(gpu);
+		if (bytes == 0)
+			bytes = systemMemoryShare();
 
 		NSMutableDictionary* accelerator = [NSMutableDictionary dictionary];
 		accelerator[@"IOClass"] = @"IOAccelerator";
