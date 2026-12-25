@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Darling Developers
+// CFLAGS: -framework CoreFoundation -framework IOKit
 //
 // Guest test (Darling, iokitd running; also runs on macOS): the registry root
 // publishes OSKernelCPUType and OSKernelCPUSubtype as 32-bit integer CFNumbers
