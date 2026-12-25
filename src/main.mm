@@ -135,13 +135,20 @@ static void discoverAllDevices()
 	// Trick to make sure the root object gets instantiated first and gets the lowest ID
 	IORegistryEntry::root();
 	IOPlatformExpertDevice::registerSelf(registry);
+	// Before the displays, which are attached to their GPU
+	const char* pciIDs[] = {
+		"/Volumes/SystemRoot/usr/share/hwdata/pci.ids",
+		"/Volumes/SystemRoot/usr/share/misc/pci.ids",
+		"/Volumes/SystemRoot/usr/share/pci.ids",
+		nullptr
+	};
+	IOHostGPU::registerSelf(registry, "/Volumes/SystemRoot/sys/class/drm", pciIDs);
+	DarlingGPURegistry::registerSelf(registry);
 	// The connectors of the host's DRM devices are the primary source of displays. XRandR
 	// outputs are published only if DRM shows none (Xvfb, a nested or remote X server), so
 	// that a display is never published twice.
 	size_t drmDisplays = IODisplayConnectDRM::discoverDevices(registry);
 	IODisplayConnectX11::discoverDevices(registry, drmDisplays == 0);
-	IOHostGPU::registerSelf(registry);
-	DarlingGPURegistry::registerSelf(registry);
 	IOBlockStorageDriver::registerSelf(registry);
 	IOSurfaceRoot::registerSelf(registry);
 	IOPMrootDomain::registerSelf(registry);
