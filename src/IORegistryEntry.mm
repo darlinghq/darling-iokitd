@@ -13,8 +13,10 @@ extern "C" {
 }
 
 #import <Foundation/NSString.h>
+#import <Foundation/NSNumber.h>
 #import <Foundation/NSDictionary.h>
 #include <CoreFoundation/CFNumber.h>
+#include <mach/machine.h>
 
 uint64_t IORegistryEntry::m_nextId = 0x100000000;
 std::unordered_map<uint64_t, IORegistryEntry*> IORegistryEntry::m_entriesById;
@@ -203,12 +205,50 @@ public:
 	{
 		m_name.insert({ kIOServicePlane, "Root" });
 	}
+
+	NSDictionary* getProperties() override;
 };
 
 IORegistryEntry* IORegistryEntry::root()
 {
 	static std::shared_ptr<RootIORegistryEntry> e = std::make_shared<RootIORegistryEntry>();
 	return e.get();
+}
+
+static NSDictionary* rootProperties()
+{
+#if defined(__x86_64__)
+	const int cpuType = CPU_TYPE_X86_64;
+	const int cpuSubtype = CPU_SUBTYPE_X86_64_ALL;
+#elif defined(__arm64__) || defined(__aarch64__)
+	const int cpuType = CPU_TYPE_ARM64;
+	const int cpuSubtype = CPU_SUBTYPE_ARM64_ALL;
+#elif defined(__i386__)
+	const int cpuType = CPU_TYPE_I386;
+	const int cpuSubtype = CPU_SUBTYPE_I386_ALL;
+#else
+#error Unsupported architecture
+#endif
+	NSNumber* typeNum = [[NSNumber alloc] initWithInt: cpuType];
+	NSNumber* subtypeNum = [[NSNumber alloc] initWithInt: cpuSubtype];
+	if (!typeNum || !subtypeNum)
+	{
+		[typeNum release];
+		[subtypeNum release];
+		return [[NSDictionary alloc] init];
+	}
+	id keys[] = { @"OSKernelCPUType", @"OSKernelCPUSubtype" };
+	id values[] = { typeNum, subtypeNum };
+	NSDictionary* dict = [[NSDictionary alloc] initWithObjects: values forKeys: keys count: 2];
+	[typeNum release];
+	[subtypeNum release];
+	return dict ? dict : [[NSDictionary alloc] init];
+}
+
+NSDictionary* RootIORegistryEntry::getProperties()
+{
+	static NSDictionary* properties = rootProperties();
+	return properties;
 }
 
 std::string IORegistryEntry::getName(const char* plane)
