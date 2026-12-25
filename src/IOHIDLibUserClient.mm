@@ -19,6 +19,7 @@
 
 #include "IOHIDLibUserClient.h"
 #include "IOAsyncCompletion.h"
+#include "HostHIDQueueLayout.h"
 #import <Foundation/NSDictionary.h>
 #include <IOKit/IODataQueueClient.h>
 #include <IOKit/IODataQueueShared.h>
@@ -56,6 +57,7 @@ struct IOHIDLibUserClient::Queue
 	std::set<uint32_t> cookies;
 	bool started = false;
 	int fd = -1;
+	void* base = nullptr; // the mapping, memorySize bytes
 	IODataQueueMemory* memory = nullptr;
 	size_t memorySize = 0;
 	mach_port_t port = MACH_PORT_NULL;
@@ -265,22 +267,26 @@ IOReturn IOHIDLibUserClient::externalMethod(uint32_t selector, IOExternalMethodA
 IOReturn IOHIDLibUserClient::asyncExternalMethod(uint32_t selector, IOExternalMethodArguments* args,
 	mach_port_t wakePort, const uint64_t* reference, uint32_t referenceCount)
 {
-	if (selector == kIOHIDLibSelectorSetReport || selector == kIOHIDLibSelectorGetReport)
+	if (selector == kIOHIDLibSelectorSetReport || selector == kIOHIDLibSelectorGetReport
+		|| selector == kIOHIDLibSelectorPostElementValues)
 	{
-		// The report is exchanged before this returns, so the reply carries the data and the
-		// result of a call that fails. A call that succeeds also completes: the completion
-		// message goes to the wake port, once, with the result and the length of the report
-		// (what the callback of IOHIDDeviceSetReportWithCallback and IOHIDDeviceGetReportWithCallback
-		// gets). The operation never takes long, so a timeout of the call cannot expire first.
-		bool set = selector == kIOHIDLibSelectorSetReport;
-		uint64_t length = set ? args->structureInputSize : 0;
+		// The data is exchanged before this returns, so the reply carries it and the result of a
+		// call that fails. A call that succeeds also completes: the completion message goes to the
+		// wake port, once, with the result, the length of the report and the address of an out of
+		// band report (what the callbacks of IOHIDDeviceSetReportWithCallback and
+		// IOHIDDeviceGetReportWithCallback get). The operation never takes long, so a timeout of
+		// the call cannot expire first.
+		bool get = selector == kIOHIDLibSelectorGetReport;
+		uint64_t length = selector == kIOHIDLibSelectorSetReport ? args->structureInputSize : 0;
 		IOReturn result = externalMethod(selector, args);
 
 		if (result == kIOReturnSuccess)
 		{
-			if (!set)
+			if (get)
 				length = args->structureOutputSize;
-			iokitSendAsyncCompletion(wakePort, reference, referenceCount, kIOReturnSuccess, &length, 1);
+			// No report is out of band: address 0. Clients with a one argument callback ignore it.
+			const uint64_t values[2] = { length, 0 };
+			iokitSendAsyncCompletion(wakePort, reference, referenceCount, kIOReturnSuccess, values, 2);
 		}
 		if (MACH_PORT_VALID(wakePort))
 			mach_port_deallocate(mach_task_self(), wakePort);
@@ -521,7 +527,7 @@ IOReturn IOHIDLibUserClient::createQueue(IOExternalMethodArguments* args)
 	uint32_t depth = uint32_t(args->scalarInput[1]) ? uint32_t(args->scalarInput[1]) : kDefaultQueueDepth;
 	uint32_t entry = kEntryOverhead + alignWord(m_device->hidMaxInputReportSize() + 1);
 	size_t queueSize = size_t(depth) * entry;
-	size_t total = DATA_QUEUE_MEMORY_HEADER_SIZE + queueSize + DATA_QUEUE_MEMORY_APPENDIX_SIZE;
+	size_t total = iokitd_hid_queue_total(queueSize);
 	std::unique_ptr<Queue> q(new Queue);
 	char name[64];
 
@@ -543,10 +549,9 @@ IOReturn IOHIDLibUserClient::createQueue(IOExternalMethodArguments* args)
 		close(q->fd);
 		return kIOReturnNoMemory;
 	}
-	q->memory = static_cast<IODataQueueMemory*>(memory);
+	q->base = memory;
 	q->memorySize = total;
-	std::memset(memory, 0, total);
-	q->memory->queueSize = queueSize;
+	q->memory = iokitd_hid_queue_init(memory, queueSize);
 
 	uint64_t token = q->token;
 
@@ -557,12 +562,13 @@ IOReturn IOHIDLibUserClient::createQueue(IOExternalMethodArguments* args)
 
 void IOHIDLibUserClient::freeQueue(Queue& q)
 {
-	if (q.memory)
-		munmap(q.memory, q.memorySize);
+	if (q.base)
+		munmap(q.base, q.memorySize);
 	if (q.fd >= 0)
 		close(q.fd);
 	if (MACH_PORT_VALID(q.port))
 		mach_port_deallocate(mach_task_self(), q.port);
+	q.base = nullptr;
 	q.memory = nullptr;
 	q.fd = -1;
 	q.port = MACH_PORT_NULL;
