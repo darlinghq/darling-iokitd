@@ -647,18 +647,18 @@ kern_return_t is_io_registry_entry_in_plane
 	return kIOReturnSuccess;
 }
 
-// Finds 'key' on the entry or, with kIORegistryIterateRecursively, on the
-// first entry below it in 'plane' that has it.
-static id findProperty(IORegistryEntry* e, const char* plane, NSString* key, bool recursively)
+// Finds 'key' on the entry or, with kIORegistryIterateRecursively, on the first entry below it
+// (above it with kIORegistryIterateParents) in 'plane' that has it.
+static id findProperty(IORegistryEntry* e, const char* plane, NSString* key, bool recursively, bool parents)
 {
 	id value = [e->getProperties() objectForKey: key];
 
 	if (value != nil || !recursively)
 		return value;
 
-	for (IORegistryEntry* c : e->getChildren(plane))
+	for (IORegistryEntry* c : parents ? e->getParents(plane) : e->getChildren(plane))
 	{
-		value = findProperty(c, plane, key, true);
+		value = findProperty(c, plane, key, true, parents);
 		if (value != nil)
 			return value;
 	}
@@ -690,7 +690,7 @@ kern_return_t is_io_registry_entry_get_property_bin
 		return kIOReturnBadArgument;
 
 	bool recursively = (options & kIORegistryIterateRecursively) && plane[0];
-	id value = findProperty(e, plane, propName, recursively);
+	id value = findProperty(e, plane, propName, recursively, options & kIORegistryIterateParents);
 
 	if (!value)
 		return kIOReturnNotFound;

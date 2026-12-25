@@ -18,36 +18,40 @@
 */
 
 #include "IOHostGPU.h"
+#include "IOPCIDevice.h"
+#include "HostGPU.h"
+#include "HostNVML.h"
+#include <elfcalls.h>
 #include <IOKit/IOKitKeys.h>
 #include <CoreFoundation/CFNumber.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSNumber.h>
 #include <sys/sysctl.h>
-#include <dirent.h>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <string>
-#include <vector>
+#include <string.h>
+#include <unistd.h>
 
-// The first line of a sysfs file, or an empty string
-static std::string readSysfs(const std::string& path)
+static const size_t kMaxGPUs = 16;
+
+extern "C" struct elf_calls* _elfcalls;
+
+static void* openHostLibrary(const char* name)
 {
-	FILE* file = fopen(path.c_str(), "r");
-	if (!file)
-		return std::string();
+	return _elfcalls->dlopen(name);
+}
 
-	char line[128];
-	std::string result;
-	if (fgets(line, sizeof(line), file))
-	{
-		result = line;
-		while (!result.empty() && (result.back() == '\n' || result.back() == '\r'))
-			result.pop_back();
-	}
-	fclose(file);
-	return result;
+static void* findHostSymbol(void* library, const char* symbol)
+{
+	return _elfcalls->dlsym(library, symbol);
+}
+
+// The video memory of the GPU as its driver tells it, 0 if it does not
+static uint64_t driverVideoMemory(const host_gpu& gpu)
+{
+	if (gpu.vram_bytes != 0 || !gpu.is_pci || strcmp(gpu.driver, "nvidia") != 0 ||
+		!_elfcalls || !_elfcalls->dlopen || !_elfcalls->dlsym)
+		return gpu.vram_bytes;
+	return host_nvml_vram(openHostLibrary, findHostSymbol, &gpu);
 }
 
 // A PCI id as the 4 little-endian bytes that IOPCIDevice's "vendor-id" and "device-id" are
@@ -55,19 +59,6 @@ static NSData* pciID(uint32_t value)
 {
 	uint8_t bytes[4] = { uint8_t(value), uint8_t(value >> 8), uint8_t(value >> 16), uint8_t(value >> 24) };
 	return [NSData dataWithBytes: bytes length: sizeof(bytes)];
-}
-
-// "cardN" and nothing else: the connectors of a device are "cardN-<connector>" in the same directory
-static bool isCardName(const char* name)
-{
-	if (strncmp(name, "card", 4) != 0 || name[4] == '\0')
-		return false;
-	for (const char* c = name + 4; *c; c++)
-	{
-		if (*c < '0' || *c > '9')
-			return false;
-	}
-	return true;
 }
 
 static uint64_t systemMemoryShare()
@@ -89,46 +80,56 @@ NSDictionary* IOHostGPU::getProperties()
 	return m_properties;
 }
 
-void IOHostGPU::registerSelf(ServiceRegistry* targetServiceRegistry, const char* sysfs_drm_directory)
+void IOHostGPU::registerSelf(ServiceRegistry* targetServiceRegistry, const char* sysfs_drm_directory,
+	const char* pci_ids_paths[])
 {
-	DIR* directory = opendir(sysfs_drm_directory);
-	if (!directory)
-		return;
-
-	std::vector<std::string> cards;
-	while (struct dirent* entry = readdir(directory))
+	const char* pciIDs = nullptr;
+	for (size_t i = 0; pci_ids_paths[i] && !pciIDs; i++)
 	{
-		if (isCardName(entry->d_name))
-			cards.push_back(entry->d_name);
+		if (access(pci_ids_paths[i], R_OK) == 0)
+			pciIDs = pci_ids_paths[i];
 	}
-	closedir(directory);
 
-	for (const std::string& card : cards)
+	host_gpu gpus[kMaxGPUs];
+	size_t count = host_gpus(sysfs_drm_directory, gpus, kMaxGPUs);
+	bool primary = true;
+
+	for (size_t i = 0; i < count; i++)
 	{
-		std::string device = std::string(sysfs_drm_directory) + "/" + card + "/device/";
-		std::string vendor = readSysfs(device + "vendor");
-		std::string deviceID = readSysfs(device + "device");
-		std::string vram = readSysfs(device + "mem_info_vram_total");
+		const host_gpu& gpu = gpus[i];
+		char name[320];
+		const char* model = host_gpu_name(&gpu, pciIDs, name, sizeof(name)) ? name : nullptr;
+
+		IORegistryEntry* parent = IORegistryEntry::root();
+		if (gpu.is_pci)
+		{
+			IOPCIDevice* pci = new IOPCIDevice(gpu, model, primary);
+			primary = false;
+			targetServiceRegistry->registerService(pci);
+			pci->registerInPlane(kIOServicePlane, "display", parent);
+			parent = pci;
+		}
 
 		// the memory of the GPU itself if the driver tells, otherwise a share of system memory
 		// (our policy, see the header)
-		uint64_t bytes = vram.empty() ? 0 : strtoull(vram.c_str(), nullptr, 10);
+		uint64_t bytes = driverVideoMemory(gpu);
 		if (bytes == 0)
 			bytes = systemMemoryShare();
 
 		NSMutableDictionary* accelerator = [NSMutableDictionary dictionary];
+		accelerator[@"IOClass"] = @"IOAccelerator";
 		accelerator[@"IOMatchCategory"] = @"IOAccelerator";
-		if (!vendor.empty())
-			accelerator[@"vendor-id"] = pciID((uint32_t) strtoul(vendor.c_str(), nullptr, 16));
-		if (!deviceID.empty())
-			accelerator[@"device-id"] = pciID((uint32_t) strtoul(deviceID.c_str(), nullptr, 16));
-
+		if (gpu.has_ids)
+		{
+			accelerator[@"vendor-id"] = pciID(gpu.vendor_id);
+			accelerator[@"device-id"] = pciID(gpu.device_id);
+		}
 		if (bytes != 0)
 			accelerator[@"VRAM,totalMB"] = @(bytes / (1024 * 1024));
 
 		IOAccelerator* acc = new IOAccelerator(accelerator);
 		targetServiceRegistry->registerService(acc);
-		acc->registerInPlane(kIOServicePlane, "IOAccelerator", IORegistryEntry::root());
+		acc->registerInPlane(kIOServicePlane, "IOAccelerator", parent);
 	}
 }
 
@@ -256,7 +257,7 @@ IOReturn DarlingGPURegistry::setProperties(NSDictionary* properties)
 	bool created = false;
 	if (!accelerator)
 	{
-		accelerator = new IOAccelerator(@{ @"IOMatchCategory": @"IOAccelerator" });
+		accelerator = new IOAccelerator(@{ @"IOClass": @"IOAccelerator", @"IOMatchCategory": @"IOAccelerator" });
 		created = true;
 	}
 

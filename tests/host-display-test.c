@@ -181,9 +181,11 @@ static void test_connectors(const char* dir)
 	{
 		// sorted by connector name
 		CHECK(strcmp(found[0].name, "HDMI-A-2") == 0);
+		CHECK(strcmp(found[0].card, "card1") == 0);
 		CHECK(found[0].edid == NULL && found[0].edidLength == 0);
 		CHECK(found[0].enabled == 1);
 		CHECK(strcmp(found[1].name, "eDP-1") == 0);
+		CHECK(strcmp(found[1].card, "card0") == 0);
 		CHECK(found[1].edid != NULL && found[1].edidLength == 256);
 		host_edid_info info;
 		CHECK(found[1].edid && host_edid_parse(found[1].edid, found[1].edidLength, &info) == 0);

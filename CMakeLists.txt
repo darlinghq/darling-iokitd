@@ -22,6 +22,9 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR}/src)
 # dserver_platform_identity_t, used by libsystem_kernel's __darling_get_platform_identity
 include_directories(${CMAKE_SOURCE_DIR}/src/external/darlingserver/include)
 
+# The calls into host libraries loaded at run time (NVML)
+include_directories(${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls)
+
 # The host's libdbus-1, used through the dbus wrapper library
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PC_DBUS REQUIRED dbus-1)
@@ -83,6 +86,9 @@ set(iokitd_sources
 	src/HostInput.c
 	src/HostInputMonitor.mm
 	src/IOHostGPU.mm
+	src/HostGPU.c
+	src/HostNVML.c
+	src/IOPCIDevice.mm
 	src/IOHostBlockStorage.mm
 	${CMAKE_CURRENT_BINARY_DIR}/iokitmigServer.c
 	${CMAKE_CURRENT_BINARY_DIR}/iokitmig32Server.c

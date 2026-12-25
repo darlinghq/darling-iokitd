@@ -18,6 +18,7 @@
 */
 
 #include "IODisplayConnectDRM.h"
+#include "IOPCIDevice.h"
 #include "HostDisplay.h"
 #import <Foundation/NSData.h>
 #import <Foundation/NSString.h>
@@ -47,8 +48,8 @@ size_t IODisplayConnectDRM::discoverDevices(ServiceRegistry* targetServiceRegist
 	if (count == 0)
 		return 0;
 
-	IORegistryEntry* root = new IORegistryEntry;
-	root->registerInPlane(kIOServicePlane, "DRMDisplay", IORegistryEntry::root());
+	// for connectors whose card is not a PCI device
+	IORegistryEntry* root = nullptr;
 
 	for (size_t i = 0; i < count; i++)
 	{
@@ -59,7 +60,19 @@ size_t IODisplayConnectDRM::discoverDevices(ServiceRegistry* targetServiceRegist
 
 		IODisplayConnectDRM* ioDisplay = new IODisplayConnectDRM(props);
 		targetServiceRegistry->registerService(ioDisplay);
-		ioDisplay->registerInPlane(kIOServicePlane, connectors[i].name, root);
+
+		// below the GPU the connector belongs to, as a display of a Mac
+		IORegistryEntry* parent = IOPCIDevice::forCard(connectors[i].card);
+		if (!parent)
+		{
+			if (!root)
+			{
+				root = new IORegistryEntry;
+				root->registerInPlane(kIOServicePlane, "DRMDisplay", IORegistryEntry::root());
+			}
+			parent = root;
+		}
+		ioDisplay->registerInPlane(kIOServicePlane, connectors[i].name, parent);
 
 		host_drm_connector_free(&connectors[i]);
 	}

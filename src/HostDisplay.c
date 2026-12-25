@@ -215,6 +215,8 @@ size_t host_drm_connectors(const char* sysfsDirectory, host_drm_connector* out, 
 		host_drm_connector* connector = &out[count++];
 		memset(connector, 0, sizeof(*connector));
 		snprintf(connector->name, sizeof(connector->name), "%s", name);
+		// the part before the dash that precedes the connector's name
+		snprintf(connector->card, sizeof(connector->card), "%.*s", (int) (name - entry->d_name - 1), entry->d_name);
 		connector->enabled = enabled;
 		snprintf(path, sizeof(path), "%s/%s/edid", sysfsDirectory, entry->d_name);
 		connector->edid = read_binary(path, &connector->edidLength);
