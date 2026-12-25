@@ -127,6 +127,8 @@ kern_return_t is_io_registry_entry_in_plane(mach_port_t, io_name_t, boolean_t*);
 
 @@PARTS@@
 
+NSDictionary* RootIORegistryEntry::getProperties() { return nullptr; }
+
 static int failures, checks;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { failures++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
 
