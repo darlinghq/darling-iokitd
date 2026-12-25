@@ -19,7 +19,7 @@
 
 // Host test of HostGPU.c, run by host-gpu.py with an empty directory to build a fake sysfs in.
 
-#include "../src/HostGPU.h"
+#include "../src/HostNVML.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -83,8 +83,74 @@ static void pci_device(const char* directory, const char* vendor, const char* de
 	put(directory, "uevent", uevent);
 }
 
+// A fake NVML: one GPU at 00000000:0a:00.1 with 12 GiB
+static int nvml_present, nvml_init_result, nvml_missing_symbol, nvml_initialized;
+
+static int fake_init(void) { if (nvml_init_result == 0) nvml_initialized++; return nvml_init_result; }
+static int fake_shutdown(void) { nvml_initialized--; return 0; }
+
+static int fake_by_bus_id(const char* bus_id, void** device)
+{
+	if (strcmp(bus_id, "00000000:0a:00.1") != 0)
+		return 6; // NVML_ERROR_NOT_FOUND
+	*device = &nvml_present;
+	return 0;
+}
+
+static int fake_memory_info(void* device, unsigned long long memory[3])
+{
+	(void) device;
+	memory[0] = 12ULL << 30;
+	memory[1] = 11ULL << 30;
+	memory[2] = 1ULL << 30;
+	return 0;
+}
+
+static void* fake_open(const char* name)
+{
+	return nvml_present && strcmp(name, "libnvidia-ml.so.1") == 0 ? &nvml_present : NULL;
+}
+
+static void* fake_find(void* library, const char* symbol)
+{
+	(void) library;
+	if (nvml_missing_symbol && strcmp(symbol, "nvmlDeviceGetMemoryInfo") == 0)
+		return NULL;
+	if (strcmp(symbol, "nvmlInit_v2") == 0)
+		return (void*) fake_init;
+	if (strcmp(symbol, "nvmlShutdown") == 0)
+		return (void*) fake_shutdown;
+	if (strcmp(symbol, "nvmlDeviceGetHandleByPciBusId_v2") == 0)
+		return (void*) fake_by_bus_id;
+	if (strcmp(symbol, "nvmlDeviceGetMemoryInfo") == 0)
+		return (void*) fake_memory_info;
+	return NULL;
+}
+
+static void test_nvml(void)
+{
+	struct host_gpu gpu;
+	memset(&gpu, 0, sizeof(gpu));
+	gpu.bus = 0x0a;
+	gpu.function = 1;
+
+	CHECK(host_nvml_vram(fake_open, fake_find, &gpu) == 0);
+	nvml_present = 1;
+	CHECK(host_nvml_vram(fake_open, fake_find, &gpu) == 12ULL << 30);
+	nvml_missing_symbol = 1;
+	CHECK(host_nvml_vram(fake_open, fake_find, &gpu) == 0);
+	nvml_missing_symbol = 0;
+	nvml_init_result = 9; // NVML_ERROR_DRIVER_NOT_LOADED
+	CHECK(host_nvml_vram(fake_open, fake_find, &gpu) == 0);
+	nvml_init_result = 0;
+	gpu.domain = 1; // another device
+	CHECK(host_nvml_vram(fake_open, fake_find, &gpu) == 0);
+	CHECK(nvml_initialized == 0);
+}
+
 int main(int argc, char** argv)
 {
+	test_nvml();
 	if (argc != 2)
 		return 2;
 	snprintf(root, sizeof(root), "%s", argv[1]);
@@ -97,9 +163,11 @@ int main(int argc, char** argv)
 	// connectors are not cards
 	make_dir("card1-DP-1");
 	// a paravirtual GPU: the card's device is a virtio device on the PCI device
-	pci_device("card2", "0x1af4\n", "0x1050\n", "0x030000\n", NULL, "0000:00:02.0");
-	put("card2/device", "vendor", "0x1af4\n");
-	put("card2/device", "device", "0x0010\n");
+	pci_device("pci2", "0x1af4\n", "0x1050\n", "0x030000\n", NULL, "0000:00:02.0");
+	put("pci2/virtio0", "vendor", "0x1af4\n");
+	put("pci2/virtio0", "device", "0x0010\n");
+	make_dir("card2");
+	link_to("../pci2/virtio0", "card2/device");
 	// a platform device: no PCI ids
 	make_dir("card3/device");
 	// not a display device (a processing accelerator)
@@ -117,7 +185,7 @@ int main(int argc, char** argv)
 	CHECK(gpus[0].is_pci && gpus[0].boot_vga);
 	CHECK(gpus[0].vendor_id == 0x10de && gpus[0].device_id == 0x2487 && gpus[0].class_code == 0x030000);
 	CHECK(gpus[0].subsystem_vendor_id == 0x1043 && gpus[0].subsystem_id == 0x8868 && gpus[0].revision_id == 0xa1);
-	CHECK(gpus[0].bus == 10 && gpus[0].device == 0 && gpus[0].function == 1);
+	CHECK(gpus[0].domain == 0 && gpus[0].bus == 10 && gpus[0].device == 0 && gpus[0].function == 1);
 	CHECK(gpus[1].is_pci && gpus[1].class_code == 0x038000 && gpus[1].vram_bytes == 17163091968ull);
 	CHECK(!strcmp(gpus[1].driver, "amdgpu"));
 	CHECK(gpus[2].is_pci && gpus[2].vendor_id == 0x1af4 && gpus[2].device_id == 0x1050 && gpus[2].device == 2);

@@ -26,10 +26,12 @@
 // The GPUs of the host, as the service applications (and OpenGL.framework) look for to find
 // out how much graphics memory there is: IOServiceMatching("IOAccelerator"), one per DRM device
 // the host has. It carries the PCI vendor-id and device-id and "VRAM,totalMB" (megabytes), the
-// memory the GPU has of its own, which the DRM driver tells (amdgpu does).
+// memory the GPU has of its own, which the DRM driver tells in sysfs (amdgpu does) or which NVIDIA's
+// NVML library tells for its proprietary driver.
 //
 // Policy of Darling (not of macOS): for a GPU whose driver tells nothing (integrated and virtual
-// GPUs, which use system memory) the figure is half of the system memory, so that applications
+// GPUs, which use system memory, and the nouveau, i915 and xe drivers, which have no sysfs file for
+// it) the figure is half of the system memory, so that applications
 // that size their graphics budget from it do not assume a tiny GPU. This is the only place that
 // decides it.
 //

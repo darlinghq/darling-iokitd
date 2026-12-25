@@ -59,7 +59,7 @@ static uint32_t read_hex(const char* directory, const char* file)
 	return (uint32_t) value;
 }
 
-// Bus, device and function of the PCI device, from its "uevent" (PCI_SLOT_NAME=domain:bus:device.function)
+// Domain, bus, device and function of the PCI device, from its "uevent" (PCI_SLOT_NAME=domain:bus:device.function)
 static void read_slot(const char* directory, struct host_gpu* gpu)
 {
 	char path[PATH_MAX], line[128];
@@ -73,6 +73,7 @@ static void read_slot(const char* directory, struct host_gpu* gpu)
 		unsigned domain, bus, device, function;
 		if (sscanf(line, "PCI_SLOT_NAME=%x:%x:%x.%x", &domain, &bus, &device, &function) == 4)
 		{
+			gpu->domain = domain;
 			gpu->bus = bus;
 			gpu->device = device;
 			gpu->function = function;
