@@ -83,6 +83,7 @@ set(iokitd_sources
 	src/HostGamepad.c
 	src/HostInputIdentity.c
 	src/IOHIDHostIdentity.mm
+	src/IOHIDProvider.mm
 	src/HostInput.c
 	src/HostInputMonitor.mm
 	src/IOHostGPU.mm
