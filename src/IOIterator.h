@@ -25,7 +25,11 @@
 class IOIterator : public IOObject
 {
 public:
-	IOIterator(const std::vector<IOObject*>& objects);
+	// Holds a reference to each object for as long as it may hand the object out, so an object that
+	// leaves the registry meanwhile stays valid. With handOutOnce, an object is let go of once next()
+	// has returned it (a notification, whose reset hands nothing out again); otherwise when the iterator goes.
+	IOIterator(const std::vector<IOObject*>& objects, bool handOutOnce = false);
+	~IOIterator() override;
 
 	const char* className() const override;
 
@@ -40,6 +44,7 @@ public:
 private:
 	std::vector<IOObject*> m_objects;
 	int m_pos = 0;
+	bool m_handOutOnce;
 };
 
 #endif
