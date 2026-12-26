@@ -86,6 +86,7 @@ set(iokitd_sources
 	src/IOHIDProvider.mm
 	src/HostInput.c
 	src/HostInputMonitor.mm
+	src/HostUSB.c
 	src/IOHostGPU.mm
 	src/HostGPU.c
 	src/HostNVML.c
