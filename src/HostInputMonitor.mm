@@ -21,6 +21,7 @@
 #include "IOHIDDescriptorDevice.h"
 #include "IOHIDGamepadDevice.h"
 #include "IOHIDInputDevice.h"
+#include "IOHIDProvider.h"
 #include <os/log.h>
 #include <functional>
 #include <map>
@@ -41,6 +42,8 @@ struct Published
 	std::function<void()> stopReading;
 	int kind;         // IOKITD_INPUT_KEYBOARD or IOKITD_INPUT_MOUSE for a keyboard or mouse, else 0
 	bool builtIn;     // a device without a node, fed by the window system
+	IOHIDProvider* parent;      // the entries the device hangs below
+	IOHIDProvider* grandparent;
 };
 
 struct Monitor
@@ -70,6 +73,11 @@ void Monitor::remove(const std::string& path)
 	published.stopReading();
 	published.service->detachFromPlane(kIOServicePlane);
 	registry->unregisterService(published.service);
+	for (IOHIDProvider* provider : { published.parent, published.grandparent })
+	{
+		provider->detachFromPlane(kIOServicePlane);
+		provider->release();
+	}
 	os_log(OS_LOG_DEFAULT, "iokitd: input device %{public}s removed", path.c_str());
 }
 
@@ -79,9 +87,11 @@ void Monitor::publish(const std::string& path, const Description& description, c
 {
 	Device* device = new Device(description);
 
-	devices[path] = Published{ device, [device]() { device->stopReading(); }, inputKind, builtIn };
+	IOHIDProvider* grandparent = nullptr;
+	IOHIDProvider* parent = IOHIDProvider::attach(device->getProperties(), &grandparent);
+	devices[path] = Published{ device, [device]() { device->stopReading(); }, inputKind, builtIn, parent, grandparent };
 	ignored.erase(path);
-	device->registerInPlane(kIOServicePlane, name[0] ? name : "IOHIDDevice", IORegistryEntry::root());
+	device->registerInPlane(kIOServicePlane, name[0] ? name : "IOHIDDevice", parent);
 	registry->registerService(device);
 	device->startReading(^(Device* gone) { remove(gone->path()); });
 	os_log(OS_LOG_DEFAULT, "iokitd: %{public}s %{public}s (%{public}s)", kind, path.c_str(), name);
