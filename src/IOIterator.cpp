@@ -23,10 +23,17 @@ extern "C" {
 #include "iokitmigServer.h"
 }
 
-IOIterator::IOIterator(const std::vector<IOObject*>& objects)
-: m_objects(objects)
+IOIterator::IOIterator(const std::vector<IOObject*>& objects, bool handOutOnce)
+: m_objects(objects), m_handOutOnce(handOutOnce)
 {
+	for (IOObject* object : m_objects)
+		object->retain();
+}
 
+IOIterator::~IOIterator()
+{
+	for (IOObject* object : m_objects)
+		object->release();
 }
 
 void IOIterator::reset()
@@ -41,6 +48,7 @@ const char* IOIterator::className() const
 
 void IOIterator::append(IOObject* object)
 {
+	object->retain();
 	m_objects.push_back(object);
 }
 
@@ -51,6 +59,7 @@ void IOIterator::remove(IOObject* object)
 		if (m_objects[i] == object)
 		{
 			m_objects.erase(m_objects.begin() + i);
+			object->release();
 			return;
 		}
 	}
@@ -60,7 +69,14 @@ IOObject* IOIterator::next()
 {
 	if (m_pos >= m_objects.size())
 		return nullptr;
-	return m_objects[m_pos++];
+	if (!m_handOutOnce)
+		return m_objects[m_pos++];
+
+	IOObject* object = m_objects[m_pos];
+	m_objects.erase(m_objects.begin() + m_pos);
+	// The reply to the client still needs the object's port, so let go of it only afterwards
+	object->releaseLater();
+	return object;
 }
 
 kern_return_t is_io_iterator_next

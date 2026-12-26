@@ -75,7 +75,7 @@ static kern_return_t sendMatchingMessage(mach_port_t wakePort, mach_port_t notif
 
 IOServiceNotification::IOServiceNotification(Kind kind, NSDictionary* matching, mach_port_t wakePort,
 	const void* reference, size_t referenceSize, bool client64)
-: IOIterator(std::vector<IOObject*>()), m_kind(kind), m_matching(matching), m_wakePort(wakePort),
+: IOIterator(std::vector<IOObject*>(), true), m_kind(kind), m_matching(matching), m_wakePort(wakePort),
 	m_client64(client64)
 {
 	std::memset(m_reference, 0, sizeof(m_reference));
