@@ -36,6 +36,22 @@ IOService::IOService()
 
 }
 
+// Whether a provider of the entry, or a provider further up the service plane, matches the
+// dictionary. This is what the kIOParentMatchKey dictionary is checked against. An entry on the way
+// up that is not a service (such as the X11Display node) cannot match, but its own providers can.
+static bool providerMatches(IORegistryEntry* entry, NSDictionary* dict)
+{
+	for (IORegistryEntry* parent : entry->getParents(kIOServicePlane))
+	{
+		IOService* service = dynamic_cast<IOService*>(parent);
+		if (service && service->matches(dict))
+			return true;
+		if (providerMatches(parent, dict))
+			return true;
+	}
+	return false;
+}
+
 // https://unix.superglobalmegacorp.com/xnu/newsrc/iokit/KernelConfigTables.cpp.html
 bool IOService::matches(NSDictionary* dict)
 {
@@ -53,6 +69,16 @@ bool IOService::matches(NSDictionary* dict)
 		if ([key isEqualToString: @"IOProviderClass"])
 		{
 			if ([expectedValue isKindOfClass:[NSString class]] && !conformsTo([(NSString*) expectedValue UTF8String]))
+				return false;
+			continue;
+		}
+
+		// IOParentMatch holds a matching dictionary that a provider of the service must match, the
+		// direct provider or any one above it. As in the kernel's matching, a value that is not a
+		// dictionary is skipped.
+		if ([key isEqualToString: @kIOParentMatchKey])
+		{
+			if ([expectedValue isKindOfClass:[NSDictionary class]] && !providerMatches(this, (NSDictionary*) expectedValue))
 				return false;
 			continue;
 		}
