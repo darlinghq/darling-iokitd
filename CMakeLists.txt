@@ -30,6 +30,11 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(PC_DBUS REQUIRED dbus-1)
 include_directories(${PC_DBUS_INCLUDE_DIRS})
 
+# ppc tasks send their requests in big-endian order, which the server stubs
+# convert as the message's NDR record tells
+if (DARLING_PPC)
+	set(MIG_CHECK_NDR 1)
+endif ()
 mig(iokitmig.defs)
 # Requests of 32-bit clients (shares its message ids with iokitmig.defs, so no
 # second xtrace library)
@@ -40,6 +45,7 @@ unset(MIG_NO_XTRACE)
 set(MIG_NO_XTRACE 1)
 mig(iokitdarling.defs)
 unset(MIG_NO_XTRACE)
+unset(MIG_CHECK_NDR)
 mig(powermanagement.defs)
 
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17")
