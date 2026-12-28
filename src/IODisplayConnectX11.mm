@@ -24,6 +24,7 @@
 #include <CoreFoundation/CFByteOrder.h>
 #include <dispatch/dispatch.h>
 #include <cstdio>
+#include <cstdlib>
 
 Display* IODisplayConnectX11::m_display;
 IORegistryEntry* IODisplayConnectX11::m_root;
@@ -50,7 +51,13 @@ void IODisplayConnectX11::openDisplay()
 	if (m_display)
 		return;
 
-	// The server named by DISPLAY; with DISPLAY unset there is none
+	// The server named by DISPLAY; with DISPLAY unset there is none.
+	// Avoid calling into libX11 when DISPLAY is unset so hosts without libX11.so (e.g. headless/Wayland/Android)
+	// do not abort when the native X11 wrapper lazily loads the ELF library.
+	const char* displayEnv = std::getenv("DISPLAY");
+	if (!displayEnv || displayEnv[0] == '\0')
+		return;
+
 	m_display = XOpenDisplay(NULL);
 }
 
