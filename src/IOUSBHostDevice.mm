@@ -25,6 +25,7 @@
 #import <Foundation/NSString.h>
 #import <Foundation/NSValue.h>
 #include <atomic>
+#include <bitset>
 #include <cstdio>
 #include <cstring>
 #include <time.h>
@@ -197,11 +198,14 @@ void IOUSBHostDevice::publishInterfaces()
 
 	int count;
 	HostUSBInterface* interfaces = HostUSBCopyInterfaces(configuration, length, &count);
+	// A faulty device can describe an interface twice; there is one service per number
+	std::bitset<256> published;
 	for (int i = 0; i < count; i++)
 	{
 		// One service per interface, for its first alternate setting as macOS does
-		if (interfaces[i].bAlternateSetting != 0)
+		if (interfaces[i].bAlternateSetting != 0 || published[interfaces[i].bInterfaceNumber])
 			continue;
+		published[interfaces[i].bInterfaceNumber] = true;
 		IOUSBHostInterface* service = new IOUSBHostInterface(this, m_device.activeConfiguration, interfaces[i]);
 		char name[32];
 		snprintf(name, sizeof(name), "IOUSBHostInterface@%u", interfaces[i].bInterfaceNumber);
