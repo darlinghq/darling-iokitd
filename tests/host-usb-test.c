@@ -244,6 +244,28 @@ static int test_tree(const char *sysfs, const char *usbfs)
 
 	CHECK(HostUSBPresent(1, 5) && !HostUSBPresent(1, 6), "present");
 
+	/* One entry per interface number, the first setting, however often it is described */
+	static const uint8_t twice[] = {
+		9, 2, 45, 0, 2, 1, 0, 0x80, 50,
+		9, 4, 0, 0, 0, 0xff, 1, 0, 0,
+		9, 4, 0, 1, 0, 0xff, 2, 0, 0,
+		9, 4, 0, 0, 0, 0xff, 3, 0, 0,
+		9, 4, 1, 0, 0, 0xff, 4, 0, 0,
+	};
+	int settings;
+	HostUSBInterface *first = HostUSBCopyFirstSettings(twice, sizeof(twice), &settings);
+	CHECK(settings == 2 && first && first[0].bInterfaceSubClass == 1 && first[1].bInterfaceNumber == 1,
+			"first settings %d", settings);
+	free(first);
+
+	char entry[8];
+	HostUSBEntryName("a/b", entry, sizeof(entry));
+	CHECK(strcmp(entry, "a_b") == 0, "entry name '%s'", entry);
+	HostUSBEntryName("abcde\xe4\xb8\x80z", entry, sizeof(entry));
+	CHECK(strcmp(entry, "abcde") == 0, "entry name cut inside a character '%s'", entry);
+	HostUSBEntryName("abcdefghij", entry, sizeof(entry));
+	CHECK(strcmp(entry, "abcdefg") == 0, "long entry name '%s'", entry);
+
 	HostUSBDevice node;
 	CHECK(HostUSBReadAddress(1, 5, &node) == 0 && strcmp(node.sysname, "1-2") == 0 && node.idVendor == 0x1209,
 			"descriptors from sysfs by address");

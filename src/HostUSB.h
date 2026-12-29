@@ -163,6 +163,20 @@ int HostUSBInterfaces(const uint8_t *configuration, size_t length, HostUSBInterf
  * none or memory runs out. */
 HostUSBInterface *HostUSBCopyInterfaces(const uint8_t *configuration, size_t length, int *count);
 
+/*
+ * The interfaces a device has a service for: the first alternate setting of
+ * each interface number, once (a faulty device can describe one twice).
+ * free() the array; NULL if there are none or memory runs out.
+ */
+HostUSBInterface *HostUSBCopyFirstSettings(const uint8_t *configuration, size_t length, int *count);
+
+/*
+ * A product string as a registry entry name, which must fit in size bytes
+ * (an io_name_t) and is a component of the entry's path: cut between UTF-8
+ * characters, with '_' for '/'.
+ */
+void HostUSBEntryName(const char *product, char *name, size_t size);
+
 /* --- Requests (all return a negative errno value on failure) ---------- */
 
 /* Opens the device's usbfs node for reading and writing. Returns an fd. */

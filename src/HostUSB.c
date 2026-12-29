@@ -580,6 +580,39 @@ HostUSBInterface *HostUSBCopyInterfaces(const uint8_t *configuration, size_t len
 	return interfaces;
 }
 
+HostUSBInterface *HostUSBCopyFirstSettings(const uint8_t *configuration, size_t length, int *count)
+{
+	int total;
+	HostUSBInterface *interfaces = HostUSBCopyInterfaces(configuration, length, &total);
+	uint8_t seen[256] = { 0 };
+	int kept = 0;
+	for (int i = 0; i < total; i++) {
+		if (interfaces[i].bAlternateSetting != 0 || seen[interfaces[i].bInterfaceNumber])
+			continue;
+		seen[interfaces[i].bInterfaceNumber] = 1;
+		interfaces[kept++] = interfaces[i];
+	}
+	*count = kept;
+	if (!kept) {
+		free(interfaces);
+		return NULL;
+	}
+	return interfaces;
+}
+
+void HostUSBEntryName(const char *product, char *name, size_t size)
+{
+	size_t length = strlen(product);
+	if (length >= size) {
+		length = size - 1;
+		while (length > 0 && (product[length] & 0xc0) == 0x80)
+			length--;
+	}
+	for (size_t i = 0; i < length; i++)
+		name[i] = product[i] == '/' ? '_' : product[i];
+	name[length] = '\0';
+}
+
 /* --- Requests ----------------------------------------------------------- */
 
 static int checked(int r)

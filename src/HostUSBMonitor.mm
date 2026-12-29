@@ -43,25 +43,6 @@ struct Monitor
 
 Monitor* monitor;
 
-// A registry entry name is an io_name_t and a component of the entry's path, and
-// the product string of a device can be longer and hold any character
-std::string entryName(const char* product)
-{
-	std::string name = product;
-	if (name.size() >= sizeof(io_name_t))
-	{
-		size_t length = sizeof(io_name_t) - 1;
-		// Not in the middle of a UTF-8 sequence
-		while (length > 0 && (name[length] & 0xc0) == 0x80)
-			length--;
-		name.resize(length);
-	}
-	for (char& c : name)
-		if (c == '/')
-			c = '_';
-	return name;
-}
-
 void Monitor::remove(std::map<DeviceKey, IOUSBHostDevice*>::iterator it)
 {
 	IOUSBHostDevice* device = it->second;
@@ -113,7 +94,9 @@ void Monitor::scan()
 		IOUSBHostDevice* device = new IOUSBHostDevice(&d);
 		devices[key] = device;
 		const char* name = device->host().product[0] ? device->host().product : "IOUSBHostDevice";
-		device->registerInPlane(kIOServicePlane, entryName(name).c_str(), IORegistryEntry::root());
+		io_name_t entryName;
+		HostUSBEntryName(name, entryName, sizeof(entryName));
+		device->registerInPlane(kIOServicePlane, entryName, IORegistryEntry::root());
 		registry->registerService(device);
 		device->publishInterfaces();
 		os_log(OS_LOG_DEFAULT, "iokitd: USB device %{public}s (%04x:%04x)", key.first.c_str(),
