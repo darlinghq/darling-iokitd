@@ -245,6 +245,10 @@ static int test_tree(const char *sysfs, const char *usbfs)
 	CHECK(HostUSBPresent(1, 5) && !HostUSBPresent(1, 6), "present");
 
 	HostUSBDevice node;
+	CHECK(HostUSBReadAddress(1, 5, &node) == 0 && strcmp(node.sysname, "1-2") == 0 && node.idVendor == 0x1209,
+			"descriptors from sysfs by address");
+	HostUSBClearDevice(&node);
+	CHECK(HostUSBReadAddress(1, 6, &node) < 0 && errno == ENOENT, "no device at that address");
 	CHECK(HostUSBReadNode(1, 5, &node) == 0, "descriptors from the usbfs node");
 	if (node.descriptors) {
 		size_t len;

@@ -126,6 +126,13 @@ void HostUSBClearDevice(HostUSBDevice *device);
  */
 int HostUSBReadNode(int busnum, int devnum, HostUSBDevice *device);
 
+/*
+ * Reads the device with that address from sysfs, where the kernel's copy of the
+ * descriptors is. Unlike reading the usbfs node, this does not wake a suspended
+ * device. Returns 0, or -1 with errno set (ENOENT when there is none).
+ */
+int HostUSBReadAddress(int busnum, int devnum, HostUSBDevice *device);
+
 /* Whether the device is still attached (its usbfs node exists) */
 int HostUSBPresent(int busnum, int devnum);
 

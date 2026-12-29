@@ -384,6 +384,32 @@ fail:
 	}
 }
 
+int HostUSBReadAddress(int busnum, int devnum, HostUSBDevice *device)
+{
+	memset(device, 0, sizeof(*device));
+	pick_roots();
+	DIR *dir = opendir(sysfs_root);
+	if (!dir)
+		return -1;
+
+	struct dirent *entry;
+	while ((entry = readdir(dir)) != NULL) {
+		long value;
+		if (!is_device_name(entry->d_name)
+				|| read_number(entry->d_name, "busnum", 10, &value) < 0 || value != busnum
+				|| read_number(entry->d_name, "devnum", 10, &value) < 0 || value != devnum)
+			continue;
+		int result = HostUSBReadDevice(entry->d_name, device);
+		int saved = errno;
+		closedir(dir);
+		errno = saved;
+		return result;
+	}
+	closedir(dir);
+	errno = ENOENT;
+	return -1;
+}
+
 int HostUSBReadNode(int busnum, int devnum, HostUSBDevice *device)
 {
 	char path[1024];
