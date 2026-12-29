@@ -47,6 +47,7 @@ void Monitor::remove(std::map<DeviceKey, IOUSBHostDevice*>::iterator it)
 	IOUSBHostDevice* device = it->second;
 	os_log(OS_LOG_DEFAULT, "iokitd: USB device %{public}s removed", it->first.first.c_str());
 	devices.erase(it);
+	device->terminate();
 	device->unpublishInterfaces();
 	registry->unregisterService(device);
 	device->detachFromPlane(kIOServicePlane);

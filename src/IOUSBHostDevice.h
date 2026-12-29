@@ -57,6 +57,8 @@ public:
 	// while another client has the device open.
 	IOReturn open(IOUserClient* client);
 	void close(IOUserClient* client);
+	// The device is gone: clients that still hold the service get no user client
+	void terminate() { m_terminated = true; }
 	IOUserClient* owner() const { return m_owner; }
 
 	// The host changed the active configuration (SetConfiguration)
@@ -71,6 +73,7 @@ private:
 	HostUSBDevice m_device;
 	NSDictionary* m_properties;
 	IOUserClient* m_owner = nullptr;
+	bool m_terminated = false;
 	int m_publishedConfiguration = 0;
 	std::vector<IOService*> m_interfaces;
 };

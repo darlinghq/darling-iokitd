@@ -33,6 +33,7 @@ class IOService : public IORegistryEntry
 {
 public:
 	IOService();
+	~IOService() override;
 	virtual NSDictionary* matchingDictionary() = 0;
 	virtual bool matches(NSDictionary* dict);
 	bool conformsTo(const char* className) override;

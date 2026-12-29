@@ -151,6 +151,13 @@ IOReturn IOUSBHostDevice::newUserClient(uint32_t type, IOUserClient** client)
 		*client = nullptr;
 		return kIOReturnUnsupported;
 	}
+	// The user client keeps a reference to the device, which cannot be taken
+	// once iokitd has dropped its own
+	if (m_terminated)
+	{
+		*client = nullptr;
+		return kIOReturnNoDevice;
+	}
 	*client = new IOUSBDeviceUserClient(this);
 	return kIOReturnSuccess;
 }

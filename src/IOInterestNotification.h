@@ -43,6 +43,9 @@ public:
 	const std::string& interestType() const { return m_interestType; }
 	IOService* service() const { return m_service; }
 
+	// The service is being destroyed: forget it, and what was not sent yet
+	void serviceDestroyed();
+
 	// Queues messageType without blocking; retries in order when the port is full.
 	kern_return_t deliver(uint32_t messageType, uint64_t argument);
 private:
