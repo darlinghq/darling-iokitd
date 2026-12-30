@@ -32,8 +32,9 @@
 /*
  * The usbfs ABI (linux/usbdevice_fs.h). Spelled out here, with the Linux
  * ioctl encoding, because the file is built for Darwin as well; Darling
- * passes ioctls it does not know to Linux unchanged. Only 64-bit hosts are
- * supported (the structures below have the 64-bit layout).
+ * passes ioctls it does not know to Linux unchanged. The structures use the
+ * process's pointer size and the ioctl numbers include their size, so a 32-bit
+ * process goes through Linux's 32-bit compatibility ioctls.
  */
 #define LINUX_IOC_WRITE 1u
 #define LINUX_IOC_READ 2u

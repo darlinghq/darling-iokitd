@@ -10,7 +10,7 @@
 //     other interface of the device has.
 // Every interface has to lie below one of the devices. With no USB device on the host it prints SKIP.
 // Before the devices were published: always SKIP. After: PASS with a device plugged in.
-// Prints PASS or the FAIL lines; exit status 0 on PASS or SKIP.
+// Prints PASS or the FAIL lines; exit status 0 on PASS, 77 on SKIP.
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <stdio.h>
@@ -146,7 +146,7 @@ int main(void)
 	if (!failures && !devices)
 	{
 		printf("SKIP: no USB devices on this host\n");
-		return 0;
+		return 77;
 	}
 	printf("%d devices, %d interfaces\n%s\n", devices, interfaces, failures ? "FAIL" : "PASS");
 	return failures != 0;

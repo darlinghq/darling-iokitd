@@ -7,7 +7,7 @@
 // it prints SKIP.
 // Before the fix iokitd used the destroyed service when the notification was released, and died or not
 // depending on what was in that memory (run iokitd with MallocScribble=1 to see it die every time).
-// Prints PASS or the FAIL lines; exit status 0 on PASS or SKIP.
+// Prints PASS or the FAIL lines; exit status 0 on PASS, 77 on SKIP.
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/IOMessage.h>
@@ -40,7 +40,7 @@ int main(void)
 		if (!service && round == 0)
 		{
 			printf("SKIP: no USB devices on this host\n");
-			return 0;
+			return 77;
 		}
 		CHECK(service, "round %d: no device, or iokitd does not answer", round);
 		if (!service)
