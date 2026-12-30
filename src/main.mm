@@ -40,6 +40,7 @@
 #include "IOPlatformExpertDevice.h"
 #include "IOPMrootDomain.h"
 #include "HostInputMonitor.h"
+#include "HostUSBMonitor.h"
 
 extern "C" {
 #include "iokitmigServer.h"
@@ -122,6 +123,7 @@ int main(int argc, const char** argv)
 
 	IOPMrootDomain::instance()->startHostSleepMonitor();
 	HostInputMonitor::start(ServiceRegistry::instance());
+	HostUSBMonitor::start(ServiceRegistry::instance());
 
 	os_log(OS_LOG_DEFAULT, "iokitd up and running.");
 

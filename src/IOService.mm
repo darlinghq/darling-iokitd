@@ -36,6 +36,14 @@ IOService::IOService()
 
 }
 
+IOService::~IOService()
+{
+	// A client may release a service that has terminated before the notifications
+	// it asked for on it, which must not reach for the service then
+	for (IOInterestNotification* notification : m_interests)
+		notification->serviceDestroyed();
+}
+
 // Whether a provider of the entry, or a provider further up the service plane, matches the
 // dictionary. This is what the kIOParentMatchKey dictionary is checked against. An entry on the way
 // up that is not a service (such as the X11Display node) cannot match, but its own providers can.

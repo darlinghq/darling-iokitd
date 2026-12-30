@@ -66,7 +66,8 @@ IOInterestNotification::IOInterestNotification(IOService* service, const char* i
 
 IOInterestNotification::~IOInterestNotification()
 {
-	m_service->removeInterest(this);
+	if (m_service)
+		m_service->removeInterest(this);
 	if (MACH_PORT_VALID(m_wakePort))
 		mach_port_deallocate(mach_task_self(), m_wakePort);
 }
@@ -74,6 +75,13 @@ IOInterestNotification::~IOInterestNotification()
 const char* IOInterestNotification::className() const
 {
 	return "IOServiceMessageUserNotification";
+}
+
+void IOInterestNotification::serviceDestroyed()
+{
+	// A message carries the service's port, so nothing queued can be sent any more
+	m_messages.clear();
+	m_service = nullptr;
 }
 
 kern_return_t IOInterestNotification::sendMessage(uint32_t messageType, uint64_t argument)
@@ -189,7 +197,7 @@ kern_return_t IOInterestNotification::flushMessages()
 			// Defer the removal: the service may be walking its interest list.
 			dispatch_async(dispatch_get_main_queue(), ^{
 				auto current = dynamic_cast<IOInterestNotification*>(IOObject::lookup(notificationPort));
-				if (current == expected)
+				if (current == expected && current->m_service)
 					current->m_service->removeInterest(current);
 			});
 			return kr;
