@@ -13,8 +13,10 @@
 //   - a parent dictionary that has an IOParentMatch of its own walks on from that parent.
 // On macOS some families' own matching (USB's, for one) refuses a dictionary with IOParentMatch, whatever its
 // value. Such services are left out of the last two checks, and so is what lies above an entry with more than one
-// parent. Those checks also need a service that has another service above it; a registry without one prints a NOTE
-// and checks only the first three.
+// parent. An entry above a service can also be one that matching never finds, because it is not a registered service
+// (iokitd's entries above a HID device are such): it can't match a parent dictionary either, so it is passed over, but
+// not what lies above it. Those checks also need a service that has another service above it; a registry without one
+// prints a NOTE and checks only the first three.
 // Without support for the key the first check fails: any dictionary with IOParentMatch finds nothing.
 // Prints PASS or the FAIL lines; exit status 0 on PASS.
 #include <CoreFoundation/CoreFoundation.h>
@@ -62,8 +64,18 @@ static int contains(const uint64_t* ids, int count, uint64_t id)
 	return 0;
 }
 
-// The registry IDs of the services above an entry in the IOService plane. The walk ends at an entry with more than
-// one parent: which one the matching follows is not visible from here.
+// Whether matching finds the entry, that is, whether it is a registered service
+static int isRegisteredService(io_registry_entry_t entry)
+{
+	io_service_t service = IOServiceGetMatchingService(kIOMasterPortDefault, IORegistryEntryIDMatching(entryID(entry)));
+	if (service == IO_OBJECT_NULL)
+		return 0;
+	IOObjectRelease(service);
+	return 1;
+}
+
+// The registry IDs of the registered services above an entry in the IOService plane. The walk ends at an entry with
+// more than one parent: which one the matching follows is not visible from here.
 static void addAncestors(io_registry_entry_t entry, uint64_t* ids, int* count)
 {
 	io_iterator_t parents;
@@ -73,7 +85,7 @@ static void addAncestors(io_registry_entry_t entry, uint64_t* ids, int* count)
 	io_registry_entry_t second = IOIteratorNext(parents);
 	if (parent != IO_OBJECT_NULL && second == IO_OBJECT_NULL && *count < kMaxAncestors)
 	{
-		if (IOObjectConformsTo(parent, "IOService"))
+		if (isRegisteredService(parent))
 			ids[(*count)++] = entryID(parent);
 		addAncestors(parent, ids, count);
 	}
